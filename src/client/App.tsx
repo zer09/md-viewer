@@ -1,0 +1,565 @@
+import { useEffect, useMemo, useState, type ReactNode, type SyntheticEvent } from "react";
+import type { DocumentSection, FileEntry, MarkdownDocument, RootInfo } from "../shared";
+
+type Theme = "light" | "dark";
+
+interface RouteState {
+  root: string;
+  path: string;
+}
+
+interface FlatSection {
+  section: DocumentSection;
+  ancestors: string[];
+}
+
+async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(url, { signal });
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(payload?.error || `Request failed with status ${response.status}`);
+  }
+  return response.json() as Promise<T>;
+}
+
+function routeFromLocation(): RouteState {
+  const params = new URLSearchParams(window.location.search);
+  return { root: params.get("root") || "", path: params.get("path") || "" };
+}
+
+function routeUrl(route: RouteState): string {
+  const params = new URLSearchParams();
+  if (route.root) params.set("root", route.root);
+  if (route.path) params.set("path", route.path);
+  const query = params.toString();
+  return query ? `/?${query}` : "/";
+}
+
+function flattenSections(sections: DocumentSection[], ancestors: string[] = []): FlatSection[] {
+  return sections.flatMap((section) => [
+    { section, ancestors },
+    ...flattenSections(section.children, [...ancestors, section.id]),
+  ]);
+}
+
+function Icon({ children }: { children: ReactNode }) {
+  return <span className="icon" aria-hidden="true">{children}</span>;
+}
+
+function DirectoryContents({
+  rootId,
+  directoryPath,
+  selectedPath,
+  includeHidden,
+  onSelect,
+}: {
+  rootId: string;
+  directoryPath: string;
+  selectedPath: string;
+  includeHidden: boolean;
+  onSelect: (path: string) => void;
+}) {
+  const [entries, setEntries] = useState<FileEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = new URLSearchParams({ root: rootId, path: directoryPath });
+    if (includeHidden) params.set("hidden", "true");
+    setLoading(true);
+    setError("");
+    fetchJson<FileEntry[]>(`/api/files?${params}`, controller.signal)
+      .then(setEntries)
+      .catch((reason: unknown) => {
+        if (!(reason instanceof DOMException && reason.name === "AbortError")) {
+          setError(reason instanceof Error ? reason.message : "Could not load directory");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [rootId, directoryPath, includeHidden]);
+
+  if (loading) return <div className="tree-status">Loading…</div>;
+  if (error) return <div className="tree-status tree-error">{error}</div>;
+  if (entries.length === 0) return <div className="tree-status">No Markdown files</div>;
+
+  return (
+    <div className={directoryPath ? "tree-children" : "tree-root"}>
+      {entries.map((entry) =>
+        entry.type === "directory" ? (
+          <DirectoryNode
+            key={entry.path}
+            entry={entry}
+            rootId={rootId}
+            selectedPath={selectedPath}
+            includeHidden={includeHidden}
+            onSelect={onSelect}
+          />
+        ) : (
+          <button
+            type="button"
+            key={entry.path}
+            className={`tree-row file-row${selectedPath === entry.path ? " selected" : ""}`}
+            title={entry.path}
+            onClick={() => onSelect(entry.path)}
+          >
+            <Icon>◇</Icon>
+            <span>{entry.name}</span>
+          </button>
+        ),
+      )}
+    </div>
+  );
+}
+
+function DirectoryNode({
+  entry,
+  rootId,
+  selectedPath,
+  includeHidden,
+  onSelect,
+}: {
+  entry: FileEntry;
+  rootId: string;
+  selectedPath: string;
+  includeHidden: boolean;
+  onSelect: (path: string) => void;
+}) {
+  const isSelectedAncestor = selectedPath.startsWith(`${entry.path}/`);
+  const [open, setOpen] = useState(isSelectedAncestor);
+
+  useEffect(() => {
+    if (isSelectedAncestor) setOpen(true);
+  }, [isSelectedAncestor]);
+
+  return (
+    <div className="tree-directory">
+      <button
+        type="button"
+        className="tree-row directory-row"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <Icon>{open ? "▾" : "▸"}</Icon>
+        <span>{entry.name}</span>
+      </button>
+      {open && (
+        <DirectoryContents
+          rootId={rootId}
+          directoryPath={entry.path}
+          selectedPath={selectedPath}
+          includeHidden={includeHidden}
+          onSelect={onSelect}
+        />
+      )}
+    </div>
+  );
+}
+
+function Sidebar({
+  roots,
+  route,
+  includeHidden,
+  onHiddenChange,
+  onRootChange,
+  onSelect,
+}: {
+  roots: RootInfo[];
+  route: RouteState;
+  includeHidden: boolean;
+  onHiddenChange: (value: boolean) => void;
+  onRootChange: (root: string) => void;
+  onSelect: (path: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<FileEntry[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState("");
+
+  useEffect(() => {
+    if (query.trim().length < 2 || !route.root) {
+      setResults([]);
+      setSearching(false);
+      setSearchError("");
+      return;
+    }
+
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      const params = new URLSearchParams({ root: route.root, q: query.trim() });
+      if (includeHidden) params.set("hidden", "true");
+      setSearching(true);
+      setSearchError("");
+      fetchJson<FileEntry[]>(`/api/search?${params}`, controller.signal)
+        .then(setResults)
+        .catch((reason: unknown) => {
+          if (!(reason instanceof DOMException && reason.name === "AbortError")) {
+            setSearchError(reason instanceof Error ? reason.message : "Search failed");
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setSearching(false);
+        });
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [query, route.root, includeHidden]);
+
+  const isSearch = query.trim().length >= 2;
+
+  return (
+    <aside className="sidebar-panel">
+      <div className="brand">
+        <div className="brand-mark">M</div>
+        <div>
+          <strong>Markdown Library</strong>
+          <span>Local WSL explorer</span>
+        </div>
+      </div>
+
+      <label className="root-picker">
+        <span>Library root</span>
+        <select value={route.root} onChange={(event) => onRootChange(event.target.value)}>
+          {roots.map((root) => (
+            <option value={root.id} key={root.id}>{root.label} — {root.path}</option>
+          ))}
+        </select>
+      </label>
+
+      <div className="search-box">
+        <Icon>⌕</Icon>
+        <input
+          id="file-search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search Markdown files"
+          aria-label="Search Markdown files"
+        />
+        {query && <button type="button" onClick={() => setQuery("")} aria-label="Clear search">×</button>}
+      </div>
+
+      <div className="sidebar-label">
+        <span>{isSearch ? "Search results" : "Files"}</span>
+        <label className="hidden-toggle" title="Include dotfiles and hidden directories">
+          <input
+            type="checkbox"
+            checked={includeHidden}
+            onChange={(event) => onHiddenChange(event.target.checked)}
+          />
+          Hidden
+        </label>
+      </div>
+
+      <nav className="file-tree" aria-label="Markdown files">
+        {isSearch ? (
+          searching ? <div className="tree-status">Searching…</div> :
+          searchError ? <div className="tree-status tree-error">{searchError}</div> :
+          results.length === 0 ? <div className="tree-status">No matching files</div> :
+          results.map((entry) => (
+            <button
+              type="button"
+              key={entry.path}
+              className={`search-result${route.path === entry.path ? " selected" : ""}`}
+              onClick={() => onSelect(entry.path)}
+              title={entry.path}
+            >
+              <Icon>◇</Icon>
+              <span><strong>{entry.name}</strong><small>{entry.path}</small></span>
+            </button>
+          ))
+        ) : route.root ? (
+          <DirectoryContents
+            key={`${route.root}:${includeHidden}`}
+            rootId={route.root}
+            directoryPath=""
+            selectedPath={route.path}
+            includeHidden={includeHidden}
+            onSelect={onSelect}
+          />
+        ) : null}
+      </nav>
+    </aside>
+  );
+}
+
+function SectionView({
+  section,
+  openIds,
+  setSectionOpen,
+}: {
+  section: DocumentSection;
+  openIds: Set<string>;
+  setSectionOpen: (id: string, open: boolean) => void;
+}) {
+  const onToggle = (event: SyntheticEvent<HTMLDetailsElement>) => {
+    if (event.target === event.currentTarget) {
+      setSectionOpen(section.id, event.currentTarget.open);
+    }
+  };
+
+  return (
+    <details className={`document-section depth-${section.depth}`} open={openIds.has(section.id)} onToggle={onToggle}>
+      <summary id={section.id}>
+        <span className="section-chevron" aria-hidden="true">›</span>
+        <span className="section-title">{section.title}</span>
+        <span className="section-anchor" aria-hidden="true">#</span>
+      </summary>
+      <div className="section-content">
+        {section.html && <div className="markdown-body" dangerouslySetInnerHTML={{ __html: section.html }} />}
+        {section.children.map((child) => (
+          <SectionView
+            key={child.id}
+            section={child}
+            openIds={openIds}
+            setSectionOpen={setSectionOpen}
+          />
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function TableOfContents({
+  items,
+  onOpen,
+}: {
+  items: FlatSection[];
+  onOpen: (item: FlatSection) => void;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <aside className="toc-panel">
+      <div className="toc-title">On this page</div>
+      <nav>
+        {items.map((item) => (
+          <a
+            key={item.section.id}
+            href={`#${item.section.id}`}
+            className={`toc-depth-${item.section.depth}`}
+            onClick={() => onOpen(item)}
+          >
+            {item.section.title}
+          </a>
+        ))}
+      </nav>
+    </aside>
+  );
+}
+
+function Welcome() {
+  return (
+    <div className="welcome">
+      <div className="welcome-symbol">M↓</div>
+      <p className="eyebrow">LOCAL KNOWLEDGE, UNFOLDED</p>
+      <h1>Your Markdown files,<br />made readable.</h1>
+      <p>Choose a document from the library. Headings become collapsible sections, while code, tables, tasks, and local images render in place.</p>
+      <div className="welcome-hints">
+        <span><kbd>/</kbd> Search files</span>
+        <span><kbd>⌘</kbd><kbd>K</kbd> Focus search</span>
+      </div>
+    </div>
+  );
+}
+
+export function App() {
+  const [roots, setRoots] = useState<RootInfo[]>([]);
+  const [route, setRoute] = useState<RouteState>(routeFromLocation);
+  const [markdownDocument, setMarkdownDocument] = useState<MarkdownDocument | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [includeHidden, setIncludeHidden] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [copied, setCopied] = useState(false);
+  const [openIds, setOpenIds] = useState<Set<string>>(new Set());
+  const [theme, setTheme] = useState<Theme>(() => {
+    const saved = localStorage.getItem("md-viewer-theme");
+    if (saved === "light" || saved === "dark") return saved;
+    return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("md-viewer-theme", theme);
+  }, [theme]);
+
+  useEffect(() => {
+    fetchJson<RootInfo[]>("/api/roots")
+      .then((availableRoots) => {
+        setRoots(availableRoots);
+        setRoute((current) => {
+          if (availableRoots.some((root) => root.id === current.root)) return current;
+          return { root: availableRoots[0]?.id || "", path: "" };
+        });
+      })
+      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Could not load roots"));
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => setRoute(routeFromLocation());
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  useEffect(() => {
+    const focusSearch = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const isTyping = target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.isContentEditable;
+      if ((event.key === "/" && !isTyping) || ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === "k")) {
+        event.preventDefault();
+        setSidebarOpen(true);
+        window.setTimeout(() => document.getElementById("file-search")?.focus(), 0);
+      }
+    };
+    window.addEventListener("keydown", focusSearch);
+    return () => window.removeEventListener("keydown", focusSearch);
+  }, []);
+
+  useEffect(() => {
+    if (!route.root || !route.path) {
+      setMarkdownDocument(null);
+      setError("");
+      return;
+    }
+
+    const controller = new AbortController();
+    const params = new URLSearchParams({ root: route.root, path: route.path });
+    setLoading(true);
+    setError("");
+    fetchJson<MarkdownDocument>(`/api/document?${params}`, controller.signal)
+      .then(setMarkdownDocument)
+      .catch((reason: unknown) => {
+        if (!(reason instanceof DOMException && reason.name === "AbortError")) {
+          setMarkdownDocument(null);
+          setError(reason instanceof Error ? reason.message : "Could not load document");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [route.root, route.path]);
+
+  const flatSections = useMemo(() => flattenSections(markdownDocument?.sections ?? []), [markdownDocument]);
+
+  useEffect(() => {
+    if (!markdownDocument) {
+      setOpenIds(new Set());
+      return;
+    }
+    setOpenIds(new Set(flattenSections(markdownDocument.sections).map((item) => item.section.id)));
+    if (window.location.hash) {
+      window.setTimeout(() => document.getElementById(decodeURIComponent(window.location.hash.slice(1)))?.scrollIntoView(), 50);
+    } else {
+      document.querySelector(".reader-scroll")?.scrollTo(0, 0);
+    }
+  }, [markdownDocument]);
+
+  const navigate = (next: RouteState) => {
+    window.history.pushState(null, "", routeUrl(next));
+    setRoute(next);
+  };
+
+  const setSectionOpen = (id: string, open: boolean) => {
+    setOpenIds((current) => {
+      const next = new Set(current);
+      if (open) next.add(id); else next.delete(id);
+      return next;
+    });
+  };
+
+  const openTocItem = (item: FlatSection) => {
+    setOpenIds((current) => new Set([...current, ...item.ancestors, item.section.id]));
+  };
+
+  const activeRoot = roots.find((root) => root.id === route.root);
+  const fullPath = activeRoot && route.path ? `${activeRoot.path.replace(/\/$/, "")}/${route.path}` : "";
+  const pathParts = route.path.split("/").filter(Boolean);
+
+  const copyPath = async () => {
+    if (!fullPath) return;
+    await navigator.clipboard.writeText(fullPath);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1400);
+  };
+
+  return (
+    <div className={`app-shell${sidebarOpen ? "" : " sidebar-closed"}`}>
+      <div className="sidebar-wrap">
+        <Sidebar
+          roots={roots}
+          route={route}
+          includeHidden={includeHidden}
+          onHiddenChange={setIncludeHidden}
+          onRootChange={(root) => navigate({ root, path: "" })}
+          onSelect={(selectedPath) => {
+            navigate({ root: route.root, path: selectedPath });
+            if (window.innerWidth < 820) setSidebarOpen(false);
+          }}
+        />
+      </div>
+      {sidebarOpen && <button type="button" className="mobile-scrim" aria-label="Close file browser" onClick={() => setSidebarOpen(false)} />}
+
+      <main className="workspace">
+        <header className="topbar">
+          <button type="button" className="icon-button menu-button" onClick={() => setSidebarOpen((value) => !value)} aria-label="Toggle file browser">☰</button>
+          <div className="breadcrumbs" title={fullPath}>
+            {activeRoot && <span className="root-crumb">{activeRoot.label}</span>}
+            {pathParts.map((part, index) => (
+              <span key={`${part}-${index}`} className={index === pathParts.length - 1 ? "current-crumb" : ""}>
+                <i>/</i>{part}
+              </span>
+            ))}
+          </div>
+          <div className="topbar-actions">
+            {markdownDocument && (
+              <>
+                <button type="button" className="text-button" onClick={() => setOpenIds(new Set(flatSections.map((item) => item.section.id)))}>Expand all</button>
+                <button type="button" className="text-button" onClick={() => setOpenIds(new Set())}>Collapse all</button>
+                <button type="button" className="icon-button copy-button" onClick={copyPath} title="Copy full path" aria-label="Copy full path">{copied ? "✓" : "⧉"}</button>
+              </>
+            )}
+            <button type="button" className="icon-button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} title="Toggle theme" aria-label="Toggle theme">{theme === "dark" ? "☀" : "☾"}</button>
+          </div>
+        </header>
+
+        <div className="reader-scroll">
+          {loading ? (
+            <div className="page-state"><div className="loader" /><span>Rendering Markdown…</span></div>
+          ) : error ? (
+            <div className="page-state error-state"><strong>Could not open this document</strong><span>{error}</span></div>
+          ) : markdownDocument ? (
+            <div className="reader-layout">
+              <article className="document">
+                <header className="document-header">
+                  <p className="eyebrow">MARKDOWN DOCUMENT</p>
+                  <h1>{markdownDocument.title}</h1>
+                  <div className="document-meta">
+                    <span>{markdownDocument.filename}</span>
+                    <span>{new Intl.NumberFormat().format(markdownDocument.size)} bytes</span>
+                    <span>Updated {new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(markdownDocument.modifiedAt))}</span>
+                  </div>
+                </header>
+                {markdownDocument.preambleHtml && <div className="markdown-body preamble" dangerouslySetInnerHTML={{ __html: markdownDocument.preambleHtml }} />}
+                <div className="sections">
+                  {markdownDocument.sections.map((section) => (
+                    <SectionView key={section.id} section={section} openIds={openIds} setSectionOpen={setSectionOpen} />
+                  ))}
+                </div>
+                {markdownDocument.sections.length === 0 && !markdownDocument.preambleHtml && <div className="empty-document">This file is empty.</div>}
+              </article>
+              <TableOfContents items={flatSections} onOpen={openTocItem} />
+            </div>
+          ) : (
+            <Welcome />
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}

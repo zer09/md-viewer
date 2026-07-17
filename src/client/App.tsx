@@ -140,6 +140,7 @@ function DirectoryNode({
       <button
         type="button"
         className="tree-row directory-row"
+        title={entry.path}
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
@@ -342,6 +343,7 @@ function TableOfContents({
             key={item.section.id}
             href={`#${item.section.id}`}
             className={`toc-depth-${item.section.depth}`}
+            title={item.section.title}
             onClick={() => onOpen(item)}
           >
             {item.section.title}

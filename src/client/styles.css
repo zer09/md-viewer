@@ -273,7 +273,7 @@ summary:hover .section-anchor { opacity: 1; }
 .markdown-body th { background: var(--panel); color: var(--text); font-weight: 650; }
 .markdown-body input[type="checkbox"] { margin-right: 7px; accent-color: var(--accent); }
 
-.toc-panel { position: sticky; top: 28px; align-self: start; max-height: calc(100vh - 170px); padding-left: 17px; overflow: auto; border-left: 1px solid var(--border); }
+.toc-panel { position: fixed; top: 124px; right: 44px; width: 260px; max-height: calc(100vh - 152px); padding-left: 17px; overflow: auto; border-left: 1px solid var(--border); }
 .toc-title { margin-bottom: 12px; color: var(--text-faint); font-size: 10px; font-weight: 750; letter-spacing: 0.1em; text-transform: uppercase; }
 .toc-panel nav { display: flex; width: max-content; min-width: 100%; flex-direction: column; gap: 2px; }
 .toc-panel a { padding: 5px 4px; color: var(--text-faint); text-decoration: none; white-space: nowrap; font-size: 11px; line-height: 1.3; }

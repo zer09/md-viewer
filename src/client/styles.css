@@ -198,7 +198,7 @@ button, select { cursor: pointer; }
 .copy-button { margin-right: 5px; border-right: 1px solid var(--border); border-radius: 6px 0 0 6px; }
 
 .reader-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
-.reader-layout { display: grid; grid-template-columns: minmax(0, 800px) 210px; justify-content: center; gap: 58px; max-width: 1190px; margin: 0 auto; padding: 68px 44px 100px; }
+.reader-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, 260px); gap: 40px; width: 100%; margin: 0; padding: 68px 44px 100px; }
 .document { min-width: 0; }
 .document-header { margin-bottom: 44px; padding-bottom: 28px; border-bottom: 1px solid var(--border); }
 .eyebrow { margin: 0 0 12px; color: var(--accent); font-family: ui-monospace, monospace; font-size: 10px; font-weight: 800; letter-spacing: 0.14em; }
@@ -280,7 +280,7 @@ kbd { display: inline-block; min-width: 22px; margin-right: 4px; padding: 3px 5p
 :root[data-theme="light"] .hljs { color: #e6e9ef; background: transparent; }
 
 @media (max-width: 1050px) {
-  .reader-layout { grid-template-columns: minmax(0, 780px); }
+  .reader-layout { grid-template-columns: minmax(0, 1fr); }
   .toc-panel { display: none; }
 }
 

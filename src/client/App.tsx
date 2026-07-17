@@ -144,6 +144,7 @@ function DirectoryNode({
       <button
         type="button"
         className="tree-row directory-row"
+        data-tree-path={entry.path}
         title={entry.path}
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
@@ -498,6 +499,21 @@ export function App() {
     window.setTimeout(() => setCopied(false), 1400);
   };
 
+  const revealInTree = (directoryPath: string) => {
+    setSidebarOpen(true);
+    window.setTimeout(() => {
+      const tree = document.querySelector<HTMLElement>(".file-tree");
+      if (!tree) return;
+      if (!directoryPath) {
+        tree.scrollTo({ top: 0, left: 0, behavior: "smooth" });
+        return;
+      }
+      const target = tree.querySelector<HTMLElement>(`[data-tree-path="${CSS.escape(directoryPath)}"]`);
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+    }, 0);
+  };
+
   return (
     <div className={`app-shell${sidebarOpen ? "" : " sidebar-closed"}`}>
       <div className="sidebar-wrap">
@@ -519,12 +535,37 @@ export function App() {
         <header className="topbar">
           <button type="button" className="icon-button menu-button" onClick={() => setSidebarOpen((value) => !value)} aria-label="Toggle file browser">☰</button>
           <div className="breadcrumbs" title={fullPath}>
-            {activeRoot && <span className="root-crumb">{activeRoot.label}</span>}
-            {pathParts.map((part, index) => (
-              <span key={`${part}-${index}`} className={index === pathParts.length - 1 ? "current-crumb" : ""}>
-                <i>/</i>{part}
-              </span>
-            ))}
+            {activeRoot && (
+              <button type="button" className="breadcrumb-link root-crumb" onClick={() => revealInTree("")}>
+                {activeRoot.label}
+              </button>
+            )}
+            {pathParts.map((part, index) => {
+              const current = index === pathParts.length - 1;
+              const crumbPath = pathParts.slice(0, index + 1).join("/");
+              return (
+                <span key={`${part}-${index}`} className="breadcrumb-segment">
+                  <i>/</i>
+                  {current ? (
+                    <a
+                      className="breadcrumb-link current-crumb"
+                      href={routeUrl(route)}
+                      onClick={(event) => {
+                        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                        event.preventDefault();
+                        document.querySelector<HTMLElement>(".reader-scroll")?.scrollTo({ top: 0, behavior: "smooth" });
+                      }}
+                    >
+                      {part}
+                    </a>
+                  ) : (
+                    <button type="button" className="breadcrumb-link" onClick={() => revealInTree(crumbPath)}>
+                      {part}
+                    </button>
+                  )}
+                </span>
+              );
+            })}
           </div>
           <div className="topbar-actions">
             {markdownDocument && (

@@ -180,6 +180,7 @@ button, select { cursor: pointer; }
   font-size: 12px;
 }
 .tree-row:hover, .search-result:hover { background: var(--panel-hover); color: var(--text); }
+.tree-row:focus-visible, .search-result:focus-visible { background: var(--accent-soft); outline: 1px solid var(--accent); outline-offset: -1px; }
 .tree-row.selected, .search-result.selected { background: var(--accent-soft); color: var(--text); }
 .tree-row.selected .icon, .search-result.selected .icon { color: var(--accent); }
 .tree-row > span:last-child { white-space: nowrap; }
@@ -208,8 +209,10 @@ button, select { cursor: pointer; }
 .icon-button:hover, .text-button:hover { background: var(--panel-hover); color: var(--text); }
 .menu-button { margin-right: 7px; font-size: 14px; }
 .breadcrumbs { display: flex; min-width: 0; flex: 1; align-items: center; overflow: hidden; white-space: nowrap; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 11px; }
-.breadcrumbs span { overflow: hidden; color: var(--text-faint); text-overflow: ellipsis; }
-.breadcrumbs i { margin: 0 6px; color: var(--border-strong); font-style: normal; }
+.breadcrumb-segment { display: flex; min-width: 0; align-items: center; }
+.breadcrumbs i { flex: 0 0 auto; margin: 0 4px; color: var(--border-strong); font-style: normal; }
+.breadcrumb-link { min-width: 0; padding: 4px; overflow: hidden; border-radius: 5px; background: transparent; color: var(--text-faint); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.breadcrumb-link:hover, .breadcrumb-link:focus-visible { background: var(--panel-hover); color: var(--text); outline: none; }
 .breadcrumbs .root-crumb { flex: 0 0 auto; color: var(--text-soft); }
 .breadcrumbs .current-crumb { color: var(--text); }
 .topbar-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 3px; }

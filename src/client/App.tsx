@@ -400,6 +400,13 @@ export function App() {
   }, [theme]);
 
   useEffect(() => {
+    const filename = route.path.split("/").pop()?.replace(/\.(?:md|markdown)$/i, "") || "";
+    const loadedTitle = markdownDocument?.path === route.path ? markdownDocument.title : "";
+    const pageTitle = loadedTitle || filename;
+    document.title = pageTitle ? `${pageTitle} · Markdown Library` : "Markdown Library";
+  }, [markdownDocument, route.path]);
+
+  useEffect(() => {
     fetchJson<RootInfo[]>("/api/roots")
       .then((availableRoots) => {
         setRoots(availableRoots);

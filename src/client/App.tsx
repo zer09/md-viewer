@@ -99,16 +99,20 @@ function DirectoryContents({
             onSelect={onSelect}
           />
         ) : (
-          <button
-            type="button"
+          <a
             key={entry.path}
+            href={routeUrl({ root: rootId, path: entry.path })}
             className={`tree-row file-row${selectedPath === entry.path ? " selected" : ""}`}
             title={entry.path}
-            onClick={() => onSelect(entry.path)}
+            onClick={(event) => {
+              if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              onSelect(entry.path);
+            }}
           >
             <Icon>◇</Icon>
             <span>{entry.name}</span>
-          </button>
+          </a>
         ),
       )}
     </div>
@@ -263,16 +267,20 @@ function Sidebar({
           searchError ? <div className="tree-status tree-error">{searchError}</div> :
           results.length === 0 ? <div className="tree-status">No matching files</div> :
           results.map((entry) => (
-            <button
-              type="button"
+            <a
               key={entry.path}
+              href={routeUrl({ root: route.root, path: entry.path })}
               className={`search-result${route.path === entry.path ? " selected" : ""}`}
-              onClick={() => onSelect(entry.path)}
+              onClick={(event) => {
+                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                onSelect(entry.path);
+              }}
               title={entry.path}
             >
               <Icon>◇</Icon>
               <span><strong>{entry.name}</strong><small>{entry.path}</small></span>
-            </button>
+            </a>
           ))
         ) : route.root ? (
           <DirectoryContents

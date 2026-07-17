@@ -176,6 +176,7 @@ button, select { cursor: pointer; }
   background: transparent;
   color: var(--text-soft);
   text-align: left;
+  text-decoration: none;
   font-size: 12px;
 }
 .tree-row:hover, .search-result:hover { background: var(--panel-hover); color: var(--text); }

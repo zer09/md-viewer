@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode, type SyntheticEvent } fro
 import type { DocumentSection, FileEntry, MarkdownDocument, RootInfo } from "../shared";
 
 type Theme = "light" | "dark";
+type SidebarTab = "library" | "outline";
 
 interface RouteState {
   root: string;
@@ -169,16 +170,26 @@ function Sidebar({
   roots,
   route,
   includeHidden,
+  tocItems,
+  documentTitle,
+  activeTab,
   onHiddenChange,
   onRootChange,
   onSelect,
+  onTabChange,
+  onOpenTocItem,
 }: {
   roots: RootInfo[];
   route: RouteState;
   includeHidden: boolean;
+  tocItems: FlatSection[];
+  documentTitle: string;
+  activeTab: SidebarTab;
   onHiddenChange: (value: boolean) => void;
   onRootChange: (root: string) => void;
   onSelect: (path: string) => void;
+  onTabChange: (tab: SidebarTab) => void;
+  onOpenTocItem: (item: FlatSection) => void;
 }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<FileEntry[]>([]);
@@ -219,6 +230,8 @@ function Sidebar({
 
   const isSearch = query.trim().length >= 2;
 
+  const outlineAvailable = tocItems.length > 0;
+
   return (
     <aside className="sidebar-panel">
       <div className="brand">
@@ -229,71 +242,116 @@ function Sidebar({
         </div>
       </div>
 
-      <label className="root-picker">
-        <span>Library root</span>
-        <select value={route.root} onChange={(event) => onRootChange(event.target.value)}>
-          {roots.map((root) => (
-            <option value={root.id} key={root.id}>{root.label} — {root.path}</option>
-          ))}
-        </select>
-      </label>
-
-      <div className="search-box">
-        <Icon>⌕</Icon>
-        <input
-          id="file-search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search Markdown files"
-          aria-label="Search Markdown files"
-        />
-        {query && <button type="button" onClick={() => setQuery("")} aria-label="Clear search">×</button>}
+      <div className="sidebar-tabs" role="tablist" aria-label="Sidebar view">
+        <button
+          type="button"
+          id="library-tab"
+          className={`sidebar-tab${activeTab === "library" ? " active" : ""}`}
+          role="tab"
+          aria-selected={activeTab === "library"}
+          aria-controls="library-panel"
+          onClick={() => onTabChange("library")}
+        >
+          Library
+        </button>
+        <button
+          type="button"
+          id="outline-tab"
+          className={`sidebar-tab${activeTab === "outline" ? " active" : ""}`}
+          role="tab"
+          aria-selected={activeTab === "outline"}
+          aria-controls="outline-panel"
+          disabled={!outlineAvailable}
+          onClick={() => onTabChange("outline")}
+        >
+          On this page
+          {outlineAvailable && <span className="tab-count">{tocItems.length}</span>}
+        </button>
       </div>
 
-      <div className="sidebar-label">
-        <span>{isSearch ? "Search results" : "Files"}</span>
-        <label className="hidden-toggle" title="Include dotfiles and hidden directories">
-          <input
-            type="checkbox"
-            checked={includeHidden}
-            onChange={(event) => onHiddenChange(event.target.checked)}
-          />
-          Hidden
+      <div
+        id="library-panel"
+        className="sidebar-tab-panel library-panel"
+        role="tabpanel"
+        aria-labelledby="library-tab"
+        hidden={activeTab !== "library"}
+      >
+        <label className="root-picker">
+          <span>Library root</span>
+          <select value={route.root} onChange={(event) => onRootChange(event.target.value)}>
+            {roots.map((root) => (
+              <option value={root.id} key={root.id}>{root.label} — {root.path}</option>
+            ))}
+          </select>
         </label>
+
+        <div className="search-box">
+          <Icon>⌕</Icon>
+          <input
+            id="file-search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search Markdown files"
+            aria-label="Search Markdown files"
+          />
+          {query && <button type="button" onClick={() => setQuery("")} aria-label="Clear search">×</button>}
+        </div>
+
+        <div className="sidebar-label">
+          <span>{isSearch ? "Search results" : "Files"}</span>
+          <label className="hidden-toggle" title="Include dotfiles and hidden directories">
+            <input
+              type="checkbox"
+              checked={includeHidden}
+              onChange={(event) => onHiddenChange(event.target.checked)}
+            />
+            Hidden
+          </label>
+        </div>
+
+        <nav className="file-tree" aria-label="Markdown files">
+          {isSearch ? (
+            searching ? <div className="tree-status">Searching…</div> :
+            searchError ? <div className="tree-status tree-error">{searchError}</div> :
+            results.length === 0 ? <div className="tree-status">No matching files</div> :
+            results.map((entry) => (
+              <a
+                key={entry.path}
+                href={routeUrl({ root: route.root, path: entry.path })}
+                className={`search-result${route.path === entry.path ? " selected" : ""}`}
+                onClick={(event) => {
+                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  onSelect(entry.path);
+                }}
+                title={entry.path}
+              >
+                <Icon>◇</Icon>
+                <span><strong>{entry.name}</strong><small>{entry.path}</small></span>
+              </a>
+            ))
+          ) : route.root ? (
+            <DirectoryContents
+              key={`${route.root}:${includeHidden}`}
+              rootId={route.root}
+              directoryPath=""
+              selectedPath={route.path}
+              includeHidden={includeHidden}
+              onSelect={onSelect}
+            />
+          ) : null}
+        </nav>
       </div>
 
-      <nav className="file-tree" aria-label="Markdown files">
-        {isSearch ? (
-          searching ? <div className="tree-status">Searching…</div> :
-          searchError ? <div className="tree-status tree-error">{searchError}</div> :
-          results.length === 0 ? <div className="tree-status">No matching files</div> :
-          results.map((entry) => (
-            <a
-              key={entry.path}
-              href={routeUrl({ root: route.root, path: entry.path })}
-              className={`search-result${route.path === entry.path ? " selected" : ""}`}
-              onClick={(event) => {
-                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                event.preventDefault();
-                onSelect(entry.path);
-              }}
-              title={entry.path}
-            >
-              <Icon>◇</Icon>
-              <span><strong>{entry.name}</strong><small>{entry.path}</small></span>
-            </a>
-          ))
-        ) : route.root ? (
-          <DirectoryContents
-            key={`${route.root}:${includeHidden}`}
-            rootId={route.root}
-            directoryPath=""
-            selectedPath={route.path}
-            includeHidden={includeHidden}
-            onSelect={onSelect}
-          />
-        ) : null}
-      </nav>
+      <div
+        id="outline-panel"
+        className="sidebar-tab-panel outline-panel"
+        role="tabpanel"
+        aria-labelledby="outline-tab"
+        hidden={activeTab !== "outline"}
+      >
+        <TableOfContents items={tocItems} documentTitle={documentTitle} onOpen={onOpenTocItem} />
+      </div>
     </aside>
   );
 }
@@ -337,29 +395,35 @@ function SectionView({
 
 function TableOfContents({
   items,
+  documentTitle,
   onOpen,
 }: {
   items: FlatSection[];
+  documentTitle: string;
   onOpen: (item: FlatSection) => void;
 }) {
-  if (items.length === 0) return null;
   return (
-    <aside className="toc-panel">
-      <div className="toc-title">On this page</div>
-      <nav>
-        {items.map((item) => (
-          <a
-            key={item.section.id}
-            href={`#${item.section.id}`}
-            className={`toc-depth-${item.section.depth}`}
-            title={item.section.title}
-            onClick={() => onOpen(item)}
-          >
-            {item.section.title}
-          </a>
-        ))}
+    <div className="outline-content">
+      <div className="outline-document">
+        <span>Current document</span>
+        <strong title={documentTitle}>{documentTitle}</strong>
+      </div>
+      <nav className="toc-panel" aria-label="Document outline">
+        <div className="toc-items">
+          {items.map((item) => (
+            <a
+              key={item.section.id}
+              href={`#${item.section.id}`}
+              className={`toc-depth-${item.section.depth}`}
+              title={item.section.title}
+              onClick={() => onOpen(item)}
+            >
+              {item.section.title}
+            </a>
+          ))}
+        </div>
       </nav>
-    </aside>
+    </div>
   );
 }
 
@@ -386,6 +450,7 @@ export function App() {
   const [error, setError] = useState("");
   const [includeHidden, setIncludeHidden] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>("library");
   const [copied, setCopied] = useState(false);
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
   const [theme, setTheme] = useState<Theme>(() => {
@@ -430,6 +495,7 @@ export function App() {
       const isTyping = target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.isContentEditable;
       if ((event.key === "/" && !isTyping) || ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === "k")) {
         event.preventDefault();
+        setSidebarTab("library");
         setSidebarOpen(true);
         window.setTimeout(() => document.getElementById("file-search")?.focus(), 0);
       }
@@ -466,6 +532,10 @@ export function App() {
   const flatSections = useMemo(() => flattenSections(markdownDocument?.sections ?? []), [markdownDocument]);
 
   useEffect(() => {
+    if (flatSections.length === 0 && sidebarTab === "outline") setSidebarTab("library");
+  }, [flatSections, sidebarTab]);
+
+  useEffect(() => {
     if (!markdownDocument) {
       setOpenIds(new Set());
       return;
@@ -493,6 +563,7 @@ export function App() {
 
   const openTocItem = (item: FlatSection) => {
     setOpenIds((current) => new Set([...current, ...item.ancestors, item.section.id]));
+    if (window.innerWidth < 820) setSidebarOpen(false);
   };
 
   const activeRoot = roots.find((root) => root.id === route.root);
@@ -507,6 +578,7 @@ export function App() {
   };
 
   const revealInTree = (directoryPath: string) => {
+    setSidebarTab("library");
     setSidebarOpen(true);
     window.setTimeout(() => {
       const tree = document.querySelector<HTMLElement>(".file-tree");
@@ -528,12 +600,17 @@ export function App() {
           roots={roots}
           route={route}
           includeHidden={includeHidden}
+          tocItems={flatSections}
+          documentTitle={markdownDocument?.title ?? ""}
+          activeTab={sidebarTab}
           onHiddenChange={setIncludeHidden}
           onRootChange={(root) => navigate({ root, path: "" })}
           onSelect={(selectedPath) => {
             navigate({ root: route.root, path: selectedPath });
             if (window.innerWidth < 820) setSidebarOpen(false);
           }}
+          onTabChange={setSidebarTab}
+          onOpenTocItem={openTocItem}
         />
       </div>
       {sidebarOpen && <button type="button" className="mobile-scrim" aria-label="Close file browser" onClick={() => setSidebarOpen(false)} />}
@@ -611,7 +688,6 @@ export function App() {
                 </div>
                 {markdownDocument.sections.length === 0 && !markdownDocument.preambleHtml && <div className="empty-document">This file is empty.</div>}
               </article>
-              <TableOfContents items={flatSections} onOpen={openTocItem} />
             </div>
           ) : (
             <Welcome />

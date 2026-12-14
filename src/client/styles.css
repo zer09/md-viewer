@@ -81,6 +81,8 @@ button, select { cursor: pointer; }
   position: relative;
   z-index: 20;
   min-width: 0;
+  /* Keep a long file tree from stretching the reader when the sidebar floats. */
+  min-height: 0;
   overflow: hidden;
   border-right: 1px solid var(--border);
   transition: width 180ms ease, opacity 180ms ease;

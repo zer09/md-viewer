@@ -36,6 +36,14 @@ The library shows **All** supported files by default. Select **Markdown** or **C
 | CSS and SCSS | `.css`, `.scss` |
 | Shell scripts | `.sh`, `.bash`, `.zsh` |
 
+## Review Git changes
+
+Choose the top-level folder of a Git repository to enable **Dirty**. The viewer checks that folder only. It does not search for repositories inside it or inspect a parent repository. The working tree and Git metadata must be inside the selected folder. Dirty stays disabled if the repository requires external Git filters.
+
+Dirty counts supported files with staged, unstaged, or untracked changes. Git excludes ignored untracked files. The **Hidden** checkbox also applies to the count and list. Status letters indicate modified (`M`), added (`A`), deleted (`D`), renamed (`R`), untracked (`?`), or unmerged (`U`) files.
+
+Select a file to open its diff. Search filters the change list without scanning the folder again. Use **Refresh Git changes** beside the list heading to reload the list and the open file after editing in another application.
+
 ## Document views
 
 Markdown opens in Preview. Code opens in Source and has no Preview option. The URL keeps the selected view when you reload or share a local link.
@@ -46,7 +54,7 @@ Markdown opens in Preview. Code opens in Source and has no Preview option. The U
 
 Diff opens in **Inline** by default, with removed and added lines in one column. Choose **Side-by-side** to see the commit on the left and the file on disk on the right. Both layouts use stronger red and green backgrounds to highlight the words that changed. The URL keeps the selected layout.
 
-Diff requires Git on the server and a repository with a commit. The working tree and Git metadata must be inside the selected library root. Preview and Source work without Git.
+Diff requires Git on the server. The working tree and Git metadata must be inside the selected library root. Before the first commit in a selected repository, files appear as additions. Preview and Source work without Git.
 
 ## Configuration
 

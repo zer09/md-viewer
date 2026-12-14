@@ -199,9 +199,17 @@ button, select { cursor: pointer; }
 .search-box input::placeholder { color: var(--text-faint); }
 .search-box button { padding: 2px; background: transparent; color: var(--text-faint); font-size: 18px; }
 
-.file-filter { display: grid; grid-template-columns: 1fr 1.5fr 1fr; gap: 3px; margin: 0 16px 16px; padding: 3px; background: var(--panel-raised); border-radius: 7px; }
+.file-filter { display: grid; grid-template-columns: 0.7fr 1.4fr 0.9fr 1.25fr; gap: 3px; margin: 0 16px 16px; padding: 3px; background: var(--panel-raised); border-radius: 7px; }
 .file-filter button { padding: 6px 3px; border-radius: 5px; background: transparent; color: var(--text-soft); font-size: 11px; font-weight: 600; }
-.file-filter button:hover { background: var(--panel-hover); }
+.file-filter button:hover:not(:disabled) { background: var(--panel-hover); }
+.file-filter .tab-count { background: var(--panel); color: var(--text); }
+.file-filter button:disabled, .view-switch button:disabled, .refresh-changes:disabled { opacity: 0.45; cursor: not-allowed; }
+.refresh-changes { margin: 0 auto 0 4px; padding: 2px 6px; font: 16px/1 ui-sans-serif, sans-serif; border-radius: 4px; background: transparent; color: var(--text-soft); }
+.refresh-changes:hover:not(:disabled) { background: var(--panel-hover); color: var(--accent); }
+.change-status { min-width: 12px; color: var(--syntax-yellow); font: bold 12px/19px ui-monospace, monospace; }
+.change-status[data-status="D"], .change-status[data-status="U"] { color: var(--diff-removed); }
+.change-status[data-status="A"], .change-status[data-status="?"] { color: var(--diff-added); }
+.change-status[data-status="R"] { color: var(--syntax-blue); }
 .file-filter button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
 .file-filter button:focus-visible { outline: 2px solid var(--syntax-blue); outline-offset: 1px; }
 .sidebar-label { display: flex; align-items: center; justify-content: space-between; padding: 0 17px 8px; }
@@ -282,7 +290,7 @@ button, select { cursor: pointer; }
 
 .view-switch { display: flex; gap: 2px; margin: 0 5px; padding: 3px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
 .view-switch button { padding: 6px 10px; border-radius: 5px; background: transparent; color: var(--text-soft); font-size: 11px; font-weight: 600; }
-.view-switch button:hover { background: var(--panel-hover); color: var(--text); }
+.view-switch button:hover:not(:disabled) { background: var(--panel-hover); color: var(--text); }
 .view-switch button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
 .view-switch button:focus-visible { outline: 2px solid var(--syntax-blue); outline-offset: 1px; }
 
@@ -326,6 +334,7 @@ summary:hover .section-anchor { opacity: 1; }
 
 .code-reader { padding: 26px 30px 64px; }
 .code-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 15px; color: var(--text-soft); font: 12px/1.5 ui-monospace, monospace; }
+.code-header .comparison { overflow-wrap: anywhere; }
 .code-header strong { max-width: 100%; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
 .diff-switch { margin: 0; font-family: system-ui, sans-serif; white-space: nowrap; }
 .diff-counts { display: flex; gap: 12px; margin-left: auto; font-weight: 700; }

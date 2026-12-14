@@ -5,10 +5,11 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { parseChanges } from "./changes";
 import { fileType, matchesFilter, type FileFilter, type FileLanguage } from "./fileTypes";
 import { parseMarkdown } from "./markdown";
 import { diffDocument, sourceDocument } from "./source";
-import type { CodeDocument, FileEntry, MarkdownDocument, RootInfo } from "./shared";
+import type { CodeDocument, DirtyResult, FileEntry, MarkdownDocument, RootInfo } from "./shared";
 
 const runFile = promisify(execFile);
 
@@ -203,11 +204,10 @@ async function searchMarkdown(
   return results;
 }
 
-async function readGitDiff(root: AllowedRoot, filePath: string, text: string, language: FileLanguage): Promise<CodeDocument> {
-  // Read blobs directly. Never run worktree filters, external diff tools or network fetches.
+async function openGit(root: AllowedRoot, cwd: string) {
   const git = async (...args: string[]) => {
-    const result = await runFile("git", ["--literal-pathspecs", "-c", "core.fsmonitor=false", ...args], {
-      cwd: path.dirname(filePath),
+    const result = await runFile("git", ["--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", ...args], {
+      cwd,
       env: {
         PATH: process.env.PATH,
         GIT_CEILING_DIRECTORIES: path.dirname(root.realPath),
@@ -224,17 +224,70 @@ async function readGitDiff(root: AllowedRoot, filePath: string, text: string, la
     return result.stdout;
   };
 
-  let head: string | null = null;
-  try {
-    // A worktree's .git file can point to metadata outside the library.
-    const paths = await git("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel");
-    const directories = paths.trimEnd().split("\n");
-    if (directories.length !== 3) return { view: "diff", unavailable: "Could not verify the Git repository location." };
-    for (const directory of directories) {
-      await resolveSafePath(root, path.relative(root.realPath, directory));
-    }
+  // A worktree's .git file can point to metadata outside the library.
+  const paths = await git("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel");
+  const directories = paths.replace(/\n$/, "").split("\n");
+  if (directories.length !== 3) throw new Error("Could not verify the Git repository location.");
+  for (const directory of directories) {
+    await resolveSafePath(root, path.relative(root.realPath, directory));
+  }
+  return { git, top: directories[2] };
+}
 
-    const entry = await git("ls-tree", "-lz", "HEAD", "--", path.basename(filePath));
+async function readChanges(git: (...args: string[]) => Promise<string>, includeUntracked: boolean) {
+  // Git status can run clean filters. Do not let a repository launch a program.
+  const keys = await git("config", "--name-only", "--list", "-z");
+  if (keys.split("\0").some((key) => /^filter\..*\.(clean|process)$/is.test(key))) {
+    throw new HttpError(409, "Dirty is unavailable because this repository uses external Git filters.");
+  }
+  const untracked = includeUntracked ? "all" : "no";
+  const output = await git("status", "--porcelain=v1", "-z", "--renames", "--ignore-submodules=all", `--untracked-files=${untracked}`);
+  return parseChanges(output);
+}
+
+async function dirtyFiles(root: AllowedRoot): Promise<DirtyResult> {
+  const unavailable = "Choose a Git repository root to use Dirty.";
+  try {
+    // Never search down from a parent folder or run status on a containing repository.
+    await resolveSafePath(root, ".git");
+    const { git, top } = await openGit(root, root.realPath);
+    if (top !== root.realPath) return { unavailable };
+    return { files: await readChanges(git, true) };
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) return { unavailable };
+    if (error instanceof HttpError && error.status === 409) return { unavailable: error.message };
+    return { unavailable: "Could not read Git status for this library root." };
+  }
+}
+
+async function readGitDiff(root: AllowedRoot, relativePath: string, text: string | null, language: FileLanguage): Promise<CodeDocument> {
+  let head: string | null = null;
+  let previousPath: string | undefined;
+  try {
+    // Deleted files may no longer have a parent directory. Only look them up in Git.
+    const cwd = text === null ? root.realPath : await resolveSafePath(root, path.dirname(relativePath));
+    const { git, top } = await openGit(root, cwd);
+    const atRoot = top === root.realPath;
+    // Git paths come from the repository, not a browser-supplied rename source.
+    const name = path.relative(top, path.join(root.realPath, relativePath));
+    const lookup = (file: string) => git("ls-tree", "-lz", "--full-tree", "HEAD", "--", file);
+    let entry = "";
+    if (text !== null) {
+      try {
+        entry = await lookup(name);
+      } catch (error) {
+        // Before the first commit, every file in the selected repository is new.
+        if (atRoot && !(await git("rev-parse", "--revs-only", "HEAD")).trim()) return diffDocument(null, text, language);
+        throw error;
+      }
+    }
+    if (!entry && atRoot) {
+      const change = (await readChanges(git, false)).find((file) => file.path === relativePath);
+      previousPath = change?.previousPath;
+      if (previousPath) entry = await lookup(previousPath);
+      else if (text === null && (change?.status === "D" || change?.status === "U")) entry = await lookup(name);
+    }
+    if (text === null && !entry) throw new HttpError(404, "Path not found");
     if (entry) {
       const blob = /^100(?:644|755) blob ([a-f0-9]+) +(\d+)\t/.exec(entry);
       if (!blob) return { view: "diff", unavailable: "This path was not a regular file in the latest commit." };
@@ -244,12 +297,18 @@ async function readGitDiff(root: AllowedRoot, filePath: string, text: string, la
       head = await git("cat-file", "blob", blob[1]);
     }
   } catch (error) {
+    if (text === null) throw new HttpError(404, "Path not found");
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       return { view: "diff", unavailable: "Git is not installed or is not on the server's PATH." };
     }
     return { view: "diff", unavailable: "Diff needs a readable Git repository with a commit inside this library root." };
   }
-  return diffDocument(head, text, language);
+  const diff = diffDocument(head, text ?? "", language);
+  if (diff.view === "diff" && "lines" in diff) {
+    if (text === null) diff.deleted = true;
+    if (previousPath) diff.previousPath = previousPath;
+  }
+  return diff;
 }
 
 const roots = await loadRoots();
@@ -296,6 +355,16 @@ app.get("/api/search", async (request, response, next) => {
   }
 });
 
+app.get("/api/dirty", async (request, response, next) => {
+  try {
+    const root = await getRoot(roots, queryString(request.query.root));
+    response.setHeader("Cache-Control", "no-store");
+    response.json(await dirtyFiles(root));
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get("/api/document", async (request, response, next) => {
   try {
     const root = await getRoot(roots, queryString(request.query.root));
@@ -303,7 +372,17 @@ app.get("/api/document", async (request, response, next) => {
     const type = fileType(relativePath);
     if (!type) throw new HttpError(400, "Unsupported file type");
 
-    const filePath = await resolveSafePath(root, relativePath);
+    const view = queryString(request.query.view);
+    response.setHeader("Cache-Control", "no-store");
+    let filePath: string;
+    try {
+      filePath = await resolveSafePath(root, relativePath);
+    } catch (error) {
+      if (view === "diff" && error instanceof HttpError && error.status === 404) {
+        return response.json(await readGitDiff(root, relativePath, null, type.language));
+      }
+      throw error;
+    }
     // A Markdown symlink must not turn a script into a previewable document.
     if (fileType(filePath)?.language !== type.language) throw new HttpError(400, "File type does not match the link");
     const stats = await fs.stat(filePath);
@@ -311,9 +390,7 @@ app.get("/api/document", async (request, response, next) => {
     if (stats.size > MAX_DOCUMENT_BYTES) throw new HttpError(413, "File exceeds the 5 MB limit");
 
     const text = await fs.readFile(filePath, "utf8");
-    response.setHeader("Cache-Control", "no-store");
-    const view = queryString(request.query.view);
-    if (view === "diff") return response.json(await readGitDiff(root, filePath, text, type.language));
+    if (view === "diff") return response.json(await readGitDiff(root, path.relative(root.realPath, filePath), text, type.language));
     if (view === "source" || type.language !== "markdown") return response.json(sourceDocument(text, type.language));
 
     const parsed = await parseMarkdown(text, root.id, relativePath);

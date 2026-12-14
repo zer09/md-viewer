@@ -10,6 +10,14 @@ export interface FileEntry {
   type: "directory" | "file";
 }
 
+export interface DirtyFile {
+  path: string;
+  status: "M" | "A" | "D" | "R" | "?" | "U";
+  previousPath?: string;
+}
+
+export type DirtyResult = { files: DirtyFile[] } | { unavailable: string };
+
 export interface DocumentSection {
   id: string;
   depth: number;
@@ -40,7 +48,7 @@ export interface CodeLine {
 
 export type CodeDocument =
   | { view: "source"; lines: CodeLine[] }
-  | { view: "diff"; lines: CodeLine[]; added: number; removed: number; newFile: boolean }
+  | { view: "diff"; lines: CodeLine[]; added: number; removed: number; newFile: boolean; deleted?: boolean; previousPath?: string }
   | { view: "diff"; unavailable: string };
 
 export type DocumentView = MarkdownDocument["view"] | CodeDocument["view"];

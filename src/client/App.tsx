@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import { fileType, matchesFilter, type FileFilter } from "../fileTypes";
-import type { CodeDocument, DocumentSection, DocumentView, FileEntry, MarkdownDocument, RootInfo } from "../shared";
+import type { CodeDocument, DirtyFile, DirtyResult, DocumentSection, DocumentView, FileEntry, MarkdownDocument, RootInfo } from "../shared";
 import { fetchJson, useDirectory } from "./api";
 import { CodeView } from "./CodeView";
 import { libraryRoot, RootPicker } from "./RootPicker";
@@ -164,9 +164,13 @@ function DirectoryNode({
   );
 }
 
+const changeLabels = { M: "Modified", A: "Added", D: "Deleted", R: "Renamed", "?": "Untracked", U: "Unmerged" };
+
 function Sidebar({
   roots,
   route,
+  refresh,
+  onRefresh,
   includeHidden,
   tocItems,
   documentTitle,
@@ -179,24 +183,46 @@ function Sidebar({
 }: {
   roots: RootInfo[];
   route: RouteState;
+  refresh: number;
+  onRefresh: () => void;
   includeHidden: boolean;
   tocItems: FlatSection[];
   documentTitle: string;
   activeTab: SidebarTab;
   onHiddenChange: (value: boolean) => void;
   onRootChange: (root: string) => void;
-  onSelect: (path: string) => void;
+  onSelect: (path: string, view?: DocumentView) => void;
   onTabChange: (tab: SidebarTab) => void;
   onOpenTocItem: (item: FlatSection) => void;
 }) {
-  const [filter, setFilter] = useState<FileFilter>("all");
+  const [filter, setFilter] = useState<FileFilter | "dirty">("all");
+  const [changes, setChanges] = useState<DirtyResult | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<FileEntry[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
 
   useEffect(() => {
-    if (query.trim().length < 2 || !route.root) {
+    if (!route.root) return;
+    const controller = new AbortController();
+    setRefreshing(true);
+    fetchJson<DirtyResult>(`/api/dirty?${new URLSearchParams({ root: route.root })}`, controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setChanges(result);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setChanges({ unavailable: "Could not load Git changes." });
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setRefreshing(false);
+      });
+    return () => controller.abort();
+  }, [route.root, refresh]);
+
+  useEffect(() => {
+    // Dirty searches only the status list, never the rest of the filesystem.
+    if (filter === "dirty" || query.trim().length < 2 || !route.root) {
       setResults([]);
       setSearching(false);
       setSearchError("");
@@ -228,6 +254,66 @@ function Sidebar({
   }, [query, route.root, includeHidden, filter]);
 
   const isSearch = query.trim().length >= 2;
+  const unavailable = changes && "unavailable" in changes ? changes.unavailable : undefined;
+  const dirtyFiles = useMemo(() => {
+    if (!changes || !("files" in changes)) return [];
+    if (includeHidden) return changes.files;
+    return changes.files.filter((file) => !/(^|\/)\./.test(file.path));
+  }, [changes, includeHidden]);
+  const isDirty = filter === "dirty";
+  const searchTerm = query.trim().toLocaleLowerCase();
+  let listingLabel = isSearch ? "Search results" : "Files";
+  let matches: (FileEntry | DirtyFile)[] = results;
+  let message = searchError;
+  if (isDirty) {
+    listingLabel = "Git changes";
+    matches = dirtyFiles.filter((file) => file.path.toLocaleLowerCase().includes(searchTerm));
+    message = unavailable ?? "";
+  }
+
+  function renderFiles() {
+    if (!isDirty && !isSearch) {
+      if (!route.root) return null;
+      return (
+        <DirectoryContents
+          key={`${route.root}:${includeHidden}`}
+          rootId={route.root}
+          directoryPath=""
+          selectedPath={route.path}
+          includeHidden={includeHidden}
+          filter={filter}
+          onSelect={onSelect}
+        />
+      );
+    }
+    if (!isDirty && searching) return <div className="tree-status">Searching…</div>;
+    if (message) return <div className="tree-status tree-error">{message}</div>;
+    if (!matches.length) {
+      return <div className="tree-status">{isDirty && !searchTerm ? "No changes in supported files" : "No matching files"}</div>;
+    }
+    return matches.map((entry) => {
+      const name = entry.path.split("/").pop()!;
+      const status = "status" in entry ? entry.status : undefined;
+      const view = status ? "diff" : undefined;
+      return (
+        <a
+          key={entry.path}
+          href={routeUrl({ root: route.root, path: entry.path, view, split: route.split })}
+          className={`search-result${route.path === entry.path ? " selected" : ""}`}
+          onClick={(event) => {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            onSelect(entry.path, view);
+          }}
+          title={status ? `${changeLabels[status]}: ${entry.path}` : entry.path}
+        >
+          {status && <span className="change-status" data-status={status} aria-label={changeLabels[status]}>{status}</span>}
+          <FileIcon name={name} />
+          <span><strong>{name}</strong><small>{entry.path}</small></span>
+        </a>
+      );
+    });
+  }
 
   const outlineAvailable = tocItems.length > 0;
 
@@ -295,10 +381,18 @@ function Sidebar({
               {value.charAt(0).toUpperCase() + value.slice(1)}
             </button>
           ))}
+          <button type="button" disabled={!changes || !!unavailable} title={unavailable ?? "Show changed files"}
+            aria-pressed={isDirty} onClick={() => setFilter("dirty")}>
+            Dirty {changes && "files" in changes && <span className="tab-count">{dirtyFiles.length}</span>}
+          </button>
         </div>
 
         <div className="sidebar-label">
-          <span>{isSearch ? "Search results" : "Files"}</span>
+          <span>{listingLabel}</span>
+          {(isDirty || (changes && "files" in changes)) && (
+            <button type="button" className="refresh-changes" aria-label="Refresh Git changes" title="Refresh Git changes"
+              disabled={refreshing} onClick={onRefresh}>↻</button>
+          )}
           <label className="hidden-toggle" title="Include dotfiles and hidden directories">
             <input
               type="checkbox"
@@ -309,39 +403,7 @@ function Sidebar({
           </label>
         </div>
 
-        <nav className="file-tree" aria-label="Library files">
-          {isSearch ? (
-            searching ? <div className="tree-status">Searching…</div> :
-            searchError ? <div className="tree-status tree-error">{searchError}</div> :
-            results.length === 0 ? <div className="tree-status">No matching files</div> :
-            results.map((entry) => (
-              <a
-                key={entry.path}
-                href={routeUrl({ root: route.root, path: entry.path })}
-                className={`search-result${route.path === entry.path ? " selected" : ""}`}
-                onClick={(event) => {
-                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                  event.preventDefault();
-                  onSelect(entry.path);
-                }}
-                title={entry.path}
-              >
-                <FileIcon name={entry.name} />
-                <span><strong>{entry.name}</strong><small>{entry.path}</small></span>
-              </a>
-            ))
-          ) : route.root ? (
-            <DirectoryContents
-              key={`${route.root}:${includeHidden}`}
-              rootId={route.root}
-              directoryPath=""
-              selectedPath={route.path}
-              includeHidden={includeHidden}
-              filter={filter}
-              onSelect={onSelect}
-            />
-          ) : null}
-        </nav>
+        <nav className="file-tree" aria-label="Library files">{renderFiles()}</nav>
       </div>
 
       <div
@@ -447,9 +509,11 @@ export function App() {
   const [roots, setRoots] = useState<RootInfo[]>([]);
   const [route, setRoute] = useState<RouteState>(routeFromLocation);
   const isMarkdown = fileType(route.path)?.language === "markdown";
-  const views: DocumentView[] = isMarkdown ? ["preview", "source", "diff"] : ["source", "diff"];
-  const view = route.view ?? views[0];
+  const [refresh, setRefresh] = useState(0);
   const [content, setContent] = useState<MarkdownDocument | CodeDocument | null>(null);
+  const view = route.view ?? (isMarkdown ? "preview" : "source");
+  const views: DocumentView[] = isMarkdown ? ["preview", "source", "diff"] : ["source", "diff"];
+  const deleted = content?.view === "diff" && "deleted" in content && content.deleted;
   const markdownDocument = content?.view === "preview" ? content : null;
   const lastPreview = useRef("");
   const [loading, setLoading] = useState(false);
@@ -541,7 +605,7 @@ export function App() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [route.root, route.path, view]);
+  }, [route.root, route.path, view, refresh]);
 
   const flatSections = useMemo(() => flattenSections(markdownDocument?.sections ?? []), [markdownDocument]);
 
@@ -618,6 +682,8 @@ export function App() {
           key={route.root}
           roots={roots}
           route={route}
+          refresh={refresh}
+          onRefresh={() => setRefresh((value) => value + 1)}
           includeHidden={includeHidden}
           tocItems={flatSections}
           documentTitle={markdownDocument?.title ?? ""}
@@ -627,8 +693,8 @@ export function App() {
             localStorage.setItem("md-viewer-root", root);
             navigate({ root, path: "" });
           }}
-          onSelect={(selectedPath) => {
-            navigate({ root: route.root, path: selectedPath });
+          onSelect={(selectedPath, mode) => {
+            navigate({ root: route.root, path: selectedPath, view: mode, split: mode === "diff" && route.split });
             if (window.innerWidth < 820) setSidebarOpen(false);
           }}
           onTabChange={setSidebarTab}
@@ -688,6 +754,7 @@ export function App() {
                       key={mode}
                       type="button"
                       aria-pressed={view === mode}
+                      disabled={deleted && mode !== "diff"}
                       onClick={() => { if (mode !== view) navigate({ ...route, view: mode }); }}
                     >
                       {mode.charAt(0).toUpperCase() + mode.slice(1)}

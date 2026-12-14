@@ -78,7 +78,14 @@ export function CodeView({ content, filename, split, onSplitChange }: {
   const hasLines = lines.length > 0;
   const showSplit = hasLines && diff && split;
   let emptyMessage = "This file is empty.";
-  if (diff && !content.newFile) emptyMessage = "No changes since the latest commit (HEAD).";
+  let comparison = "HEAD vs. working tree";
+  if (diff) {
+    if (content.newFile) comparison = "New file · not in HEAD";
+    else if (content.deleted) comparison = "Deleted file";
+    else if (content.previousPath) comparison = `Renamed from ${content.previousPath}`;
+    else emptyMessage = "No changes since the latest commit (HEAD).";
+    if (content.previousPath && !content.deleted) emptyMessage = "Renamed without content changes.";
+  }
 
   return (
     <article className="code-reader" aria-label={`${language} ${content.view}`}>
@@ -87,7 +94,7 @@ export function CodeView({ content, filename, split, onSplitChange }: {
         {!diff && <span>{language}</span>}
         {diff ? (
           <>
-            <span>{content.newFile ? "New file · not in HEAD" : "HEAD vs. working tree"}</span>
+            <span className="comparison">{comparison}</span>
             <span className="diff-counts">
               <span className="added">+{content.added}</span>
               <span className="removed">−{content.removed}</span>

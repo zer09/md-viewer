@@ -1,10 +1,15 @@
 import express, { type NextFunction, type Request, type Response } from "express";
+import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { parseMarkdown } from "./markdown";
-import type { FileEntry, MarkdownDocument, RootInfo } from "./shared";
+import { diffDocument, sourceDocument } from "./source";
+import type { CodeDocument, FileEntry, MarkdownDocument, RootInfo } from "./shared";
+
+const runFile = promisify(execFile);
 
 const MAX_MARKDOWN_BYTES = 5 * 1024 * 1024;
 const MAX_ASSET_BYTES = 20 * 1024 * 1024;
@@ -80,7 +85,7 @@ function getRoot(roots: AllowedRoot[], id: string): AllowedRoot {
 }
 
 async function resolveSafePath(root: AllowedRoot, relativePath: string): Promise<string> {
-  if (relativePath.includes("\0")) throw new HttpError(400, "Invalid path");
+  if (path.isAbsolute(relativePath) || relativePath.includes("\0")) throw new HttpError(400, "Invalid path");
 
   const candidate = path.resolve(root.realPath, relativePath || ".");
   if (!isInside(root.realPath, candidate)) {
@@ -189,6 +194,55 @@ async function searchMarkdown(
   return results;
 }
 
+async function readGitDiff(root: AllowedRoot, filePath: string, markdown: string): Promise<CodeDocument> {
+  // Read blobs directly. Never run worktree filters, external diff tools or network fetches.
+  const git = async (...args: string[]) => {
+    const result = await runFile("git", ["--literal-pathspecs", "-c", "core.fsmonitor=false", ...args], {
+      cwd: path.dirname(filePath),
+      env: {
+        PATH: process.env.PATH,
+        GIT_CEILING_DIRECTORIES: path.dirname(root.realPath),
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_OPTIONAL_LOCKS: "0",
+        GIT_NO_REPLACE_OBJECTS: "1",
+        GIT_NO_LAZY_FETCH: "1",
+        GIT_ALLOW_PROTOCOL: "",
+      },
+      timeout: 3000,
+      maxBuffer: MAX_MARKDOWN_BYTES,
+    });
+    return result.stdout;
+  };
+
+  let head: string | null = null;
+  try {
+    // A worktree's .git file can point to metadata outside the library.
+    const paths = await git("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel");
+    const directories = paths.trimEnd().split("\n");
+    if (directories.length !== 3) return { view: "diff", unavailable: "Could not verify the Git repository location." };
+    for (const directory of directories) {
+      await resolveSafePath(root, path.relative(root.realPath, directory));
+    }
+
+    const entry = await git("ls-tree", "-lz", "HEAD", "--", path.basename(filePath));
+    if (entry) {
+      const blob = /^100(?:644|755) blob ([a-f0-9]+) +(\d+)\t/.exec(entry);
+      if (!blob) return { view: "diff", unavailable: "This path was not a regular file in the latest commit." };
+      if (Number(blob[2]) > MAX_MARKDOWN_BYTES) {
+        return { view: "diff", unavailable: "The committed file exceeds the 5 MB limit." };
+      }
+      head = await git("cat-file", "blob", blob[1]);
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return { view: "diff", unavailable: "Git is not installed or is not on the server's PATH." };
+    }
+    return { view: "diff", unavailable: "Diff needs a readable Git repository with a commit inside this library root." };
+  }
+  return diffDocument(head, markdown);
+}
+
 const roots = await loadRoots();
 const app = express();
 
@@ -238,13 +292,20 @@ app.get("/api/document", async (request, response, next) => {
     if (!MARKDOWN_EXTENSION.test(relativePath)) throw new HttpError(400, "Not a Markdown file");
 
     const filePath = await resolveSafePath(root, relativePath);
+    if (!MARKDOWN_EXTENSION.test(filePath)) throw new HttpError(400, "Not a Markdown file");
     const stats = await fs.stat(filePath);
     if (!stats.isFile()) throw new HttpError(400, "Path is not a file");
     if (stats.size > MAX_MARKDOWN_BYTES) throw new HttpError(413, "Markdown file exceeds the 5 MB limit");
 
     const markdown = await fs.readFile(filePath, "utf8");
+    response.setHeader("Cache-Control", "no-store");
+    const view = queryString(request.query.view);
+    if (view === "source") return response.json(sourceDocument(markdown));
+    if (view === "diff") return response.json(await readGitDiff(root, filePath, markdown));
+
     const parsed = await parseMarkdown(markdown, root.id, relativePath);
     const document: MarkdownDocument = {
+      view: "preview",
       rootId: root.id,
       path: relativePath,
       filename: path.basename(relativePath),
@@ -255,7 +316,6 @@ app.get("/api/document", async (request, response, next) => {
       sections: parsed.sections,
     };
 
-    response.setHeader("Cache-Control", "no-store");
     response.json(document);
   } catch (error) {
     next(error);

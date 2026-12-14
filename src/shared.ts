@@ -19,6 +19,7 @@ export interface DocumentSection {
 }
 
 export interface MarkdownDocument {
+  view: "preview";
   rootId: string;
   path: string;
   filename: string;
@@ -28,3 +29,18 @@ export interface MarkdownDocument {
   preambleHtml: string;
   sections: DocumentSection[];
 }
+
+export type SourceToken = string | [text: string, className: string];
+
+export interface CodeLine {
+  oldNumber?: number;
+  number?: number;
+  tokens: SourceToken[];
+}
+
+export type CodeDocument =
+  | { view: "source"; lines: CodeLine[] }
+  | { view: "diff"; lines: CodeLine[]; added: number; removed: number; newFile: boolean }
+  | { view: "diff"; unavailable: string };
+
+export type DocumentView = MarkdownDocument["view"] | CodeDocument["view"];

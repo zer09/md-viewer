@@ -1,6 +1,6 @@
 # WSL Markdown Viewer
 
-A local, read-only browser for Markdown files stored in WSL. It provides a lazy filesystem tree, filename search, sanitized Markdown rendering, collapsible heading sections, syntax highlighting, a table of contents, and light/dark themes.
+A local, read-only browser for Markdown files stored in WSL. It provides a lazy filesystem tree, filename search, sanitized Markdown rendering, collapsible heading sections, syntax highlighting, a table of contents, and light/dark themes. You can also compare edits with the latest Git commit inline or side by side.
 
 ## Run
 
@@ -13,6 +13,18 @@ bun run start
 Open [http://localhost:4173](http://localhost:4173) from Windows or WSL.
 
 The production server binds only to `127.0.0.1`. The default allowed filesystem root is the current WSL user's home directory.
+
+## Document views
+
+Open a file and use the toolbar to switch views. The URL keeps the selected view when you reload or share a local link.
+
+- **Preview** renders the Markdown. Returning to Preview keeps the sections you collapsed.
+- **Source** shows the Markdown as written, with line numbers and syntax highlighting for Markdown and supported fenced code blocks.
+- **Diff** compares the file on disk with the latest Git commit (`HEAD`). It includes staged and unstaged edits, shows new files as additions, and ignores differences between Windows and Unix line endings.
+
+Diff opens in **Inline** by default, with removals and additions in one column. Choose **Side-by-side** to see the commit on the left and the file on disk on the right. The URL keeps the selected layout.
+
+Diff requires Git on the server and a repository with a commit. The working tree and Git metadata must be inside the selected library root. Preview and Source work without Git.
 
 ## Configuration
 
@@ -37,6 +49,7 @@ This starts the Vite frontend at `127.0.0.1:4173` and the API at `127.0.0.1:4174
 Useful checks:
 
 ```bash
+bun test
 bun run typecheck
 bun run build
 ```

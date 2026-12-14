@@ -10,9 +10,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "diff": "^8.0.4",
     "express": "^5.1.0",
     "github-slugger": "^2.0.0",
     "highlight.js": "^11.11.1",
+    "lowlight": "^3.3.0",
     "mdast-util-to-string": "^4.0.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",

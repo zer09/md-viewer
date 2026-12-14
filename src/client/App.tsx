@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState, type ReactNode, type SyntheticEvent } from "react";
-import type { DocumentSection, FileEntry, MarkdownDocument, RootInfo } from "../shared";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
+import type { CodeDocument, DocumentSection, DocumentView, FileEntry, MarkdownDocument, RootInfo } from "../shared";
+import { CodeView } from "./CodeView";
 
 type Theme = "light" | "dark";
 type SidebarTab = "library" | "outline";
@@ -7,6 +8,8 @@ type SidebarTab = "library" | "outline";
 interface RouteState {
   root: string;
   path: string;
+  view?: DocumentView;
+  split?: boolean;
 }
 
 interface FlatSection {
@@ -25,13 +28,21 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
 
 function routeFromLocation(): RouteState {
   const params = new URLSearchParams(window.location.search);
-  return { root: params.get("root") || "", path: params.get("path") || "" };
+  const view = params.get("view");
+  return {
+    root: params.get("root") || "",
+    path: params.get("path") || "",
+    view: view === "source" || view === "diff" ? view : "preview",
+    split: view === "diff" && params.get("layout") === "split",
+  };
 }
 
 function routeUrl(route: RouteState): string {
   const params = new URLSearchParams();
   if (route.root) params.set("root", route.root);
   if (route.path) params.set("path", route.path);
+  if (route.view && route.view !== "preview") params.set("view", route.view);
+  if (route.view === "diff" && route.split) params.set("layout", "split");
   const query = params.toString();
   return query ? `/?${query}` : "/";
 }
@@ -445,7 +456,10 @@ function Welcome() {
 export function App() {
   const [roots, setRoots] = useState<RootInfo[]>([]);
   const [route, setRoute] = useState<RouteState>(routeFromLocation);
-  const [markdownDocument, setMarkdownDocument] = useState<MarkdownDocument | null>(null);
+  const view = route.view ?? "preview";
+  const [content, setContent] = useState<MarkdownDocument | CodeDocument | null>(null);
+  const markdownDocument = content?.view === "preview" ? content : null;
+  const lastPreview = useRef("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [includeHidden, setIncludeHidden] = useState(false);
@@ -506,20 +520,23 @@ export function App() {
 
   useEffect(() => {
     if (!route.root || !route.path) {
-      setMarkdownDocument(null);
+      setContent(null);
+      setLoading(false);
       setError("");
       return;
     }
 
     const controller = new AbortController();
-    const params = new URLSearchParams({ root: route.root, path: route.path });
+    const params = new URLSearchParams({ root: route.root, path: route.path, view });
     setLoading(true);
     setError("");
-    fetchJson<MarkdownDocument>(`/api/document?${params}`, controller.signal)
-      .then(setMarkdownDocument)
+    fetchJson<MarkdownDocument | CodeDocument>(`/api/document?${params}`, controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setContent(result);
+      })
       .catch((reason: unknown) => {
-        if (!(reason instanceof DOMException && reason.name === "AbortError")) {
-          setMarkdownDocument(null);
+        if (!controller.signal.aborted) {
+          setContent(null);
           setError(reason instanceof Error ? reason.message : "Could not load document");
         }
       })
@@ -527,7 +544,7 @@ export function App() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [route.root, route.path]);
+  }, [route.root, route.path, view]);
 
   const flatSections = useMemo(() => flattenSections(markdownDocument?.sections ?? []), [markdownDocument]);
 
@@ -536,17 +553,21 @@ export function App() {
   }, [flatSections, sidebarTab]);
 
   useEffect(() => {
-    if (!markdownDocument) {
-      setOpenIds(new Set());
-      return;
+    if (!content) return;
+    if (content.view === "preview") {
+      // Changing views should not reset the sections the reader collapsed.
+      const key = `${content.rootId}:${content.path}`;
+      if (lastPreview.current !== key) {
+        lastPreview.current = key;
+        setOpenIds(new Set(flatSections.map((item) => item.section.id)));
+      }
+      if (window.location.hash) {
+        const timer = window.setTimeout(() => document.getElementById(decodeURIComponent(window.location.hash.slice(1)))?.scrollIntoView(), 50);
+        return () => window.clearTimeout(timer);
+      }
     }
-    setOpenIds(new Set(flattenSections(markdownDocument.sections).map((item) => item.section.id)));
-    if (window.location.hash) {
-      window.setTimeout(() => document.getElementById(decodeURIComponent(window.location.hash.slice(1)))?.scrollIntoView(), 50);
-    } else {
-      document.querySelector(".reader-scroll")?.scrollTo(0, 0);
-    }
-  }, [markdownDocument]);
+    document.querySelector(".reader-scroll")?.scrollTo(0, 0);
+  }, [content, flatSections]);
 
   const navigate = (next: RouteState) => {
     window.history.pushState(null, "", routeUrl(next));
@@ -652,10 +673,26 @@ export function App() {
             })}
           </div>
           <div className="topbar-actions">
-            {markdownDocument && (
+            {route.path && (
               <>
-                <button type="button" className="text-button" onClick={() => setOpenIds(new Set(flatSections.map((item) => item.section.id)))}>Expand all</button>
-                <button type="button" className="text-button" onClick={() => setOpenIds(new Set())}>Collapse all</button>
+                {view === "preview" && markdownDocument && (
+                  <>
+                    <button type="button" className="text-button" onClick={() => setOpenIds(new Set(flatSections.map((item) => item.section.id)))}>Expand all</button>
+                    <button type="button" className="text-button" onClick={() => setOpenIds(new Set())}>Collapse all</button>
+                  </>
+                )}
+                <div className="view-switch" role="group" aria-label="Document view">
+                  {(["preview", "source", "diff"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={view === mode}
+                      onClick={() => { if (mode !== view) navigate({ ...route, view: mode }); }}
+                    >
+                      {mode.charAt(0).toUpperCase() + mode.slice(1)}
+                    </button>
+                  ))}
+                </div>
                 <button type="button" className="icon-button copy-button" onClick={copyPath} title="Copy full path" aria-label="Copy full path">{copied ? "✓" : "⧉"}</button>
               </>
             )}
@@ -665,9 +702,16 @@ export function App() {
 
         <div className="reader-scroll">
           {loading ? (
-            <div className="page-state"><div className="loader" /><span>Rendering Markdown…</span></div>
+            <div className="page-state"><div className="loader" /><span>{view === "diff" ? "Comparing with HEAD…" : "Loading Markdown…"}</span></div>
           ) : error ? (
             <div className="page-state error-state"><strong>Could not open this document</strong><span>{error}</span></div>
+          ) : content && content.view !== "preview" ? (
+            <CodeView
+              content={content}
+              filename={pathParts[pathParts.length - 1]}
+              split={route.split === true}
+              onSplitChange={(split) => navigate({ ...route, split })}
+            />
           ) : markdownDocument ? (
             <div className="reader-layout">
               <article className="document">

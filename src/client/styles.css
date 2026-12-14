@@ -16,6 +16,8 @@
   --accent-soft: rgba(169, 182, 101, 0.12);
   --accent-text: #141617;
   --danger: #ea6962;
+  --diff-added: #a9b665;
+  --diff-removed: #ea6962;
   --code-bg: #141617;
   --syntax-text: #ebdbb2;
   --syntax-comment: #928374;
@@ -44,6 +46,8 @@
   --accent-soft: rgba(108, 120, 46, 0.12);
   --accent-text: #f9f5d7;
   --danger: #c14a4a;
+  --diff-added: #55651f;
+  --diff-removed: #a23838;
   --code-bg: #e8e3c8;
   --syntax-text: #654735;
   --syntax-comment: #8c856d;
@@ -232,6 +236,12 @@ button, select { cursor: pointer; }
 .text-button { padding: 7px 8px; font-size: 11px; }
 .copy-button { margin-right: 5px; border-right: 1px solid var(--border); border-radius: 6px 0 0 6px; }
 
+.view-switch { display: flex; gap: 2px; margin: 0 5px; padding: 3px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+.view-switch button { padding: 6px 10px; border-radius: 5px; background: transparent; color: var(--text-soft); font-size: 11px; font-weight: 600; }
+.view-switch button:hover { background: var(--panel-hover); color: var(--text); }
+.view-switch button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
+.view-switch button:focus-visible { outline: 2px solid var(--syntax-blue); outline-offset: 1px; }
+
 .reader-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 .reader-layout { width: 100%; margin: 0; padding: 68px 44px 100px; }
 .document { min-width: 0; }
@@ -269,6 +279,48 @@ summary:hover .section-anchor { opacity: 1; }
 .section-content { padding: 20px; }
 .section-content:empty { display: none; }
 .empty-document { padding: 40px; border: 1px dashed var(--border-strong); border-radius: 10px; color: var(--text-faint); text-align: center; }
+
+.code-reader { padding: 26px 30px 64px; }
+.code-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 15px; color: var(--text-soft); font: 12px/1.5 ui-monospace, monospace; }
+.code-header strong { max-width: 100%; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
+.diff-switch { margin: 0; font-family: system-ui, sans-serif; white-space: nowrap; }
+.diff-counts { display: flex; gap: 12px; margin-left: auto; font-weight: 700; }
+.diff-counts .added, .added .line-sign { color: var(--diff-added); }
+.diff-counts .removed, .removed .line-sign { color: var(--diff-removed); }
+.code-lines {
+  --gutter: 5.5ch;
+  padding: 12px 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--code-bg);
+  color: var(--syntax-text);
+  font: 13px/1.75 "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  tab-size: 4;
+}
+.code-line { display: grid; grid-template-columns: var(--gutter) minmax(0, 1fr); padding-right: 16px; }
+.code-line:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.code-line code { padding-left: 14px; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.line-number, .line-sign { user-select: none; }
+.line-number { padding-right: 1ch; border-right: 1px solid var(--border); color: var(--text-faint); text-align: right; font-size: 0.88em; line-height: inherit; }
+.diff-lines { padding: 0 0 10px; }
+.diff-lines .code-line { grid-template-columns: var(--gutter) var(--gutter) 3ch minmax(0, 1fr); }
+.diff-lines code { padding-left: 0; }
+.split-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.split-row > :nth-child(2) { border-left: 1px solid var(--border-strong); }
+.split-row .code-line { grid-template-columns: var(--gutter) 3ch minmax(0, 1fr); }
+.split-labels { background: var(--panel); color: var(--text-soft); font-size: 12px; font-weight: 600; }
+.split-labels span { padding: 8px 14px; }
+.diff-gap { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.line-sign { text-align: center; font-weight: 700; }
+.code-line.added { background: color-mix(in srgb, var(--diff-added) 15%, transparent); box-shadow: inset 3px 0 var(--diff-added); }
+.code-line.removed { background: color-mix(in srgb, var(--diff-removed) 15%, transparent); box-shadow: inset 3px 0 var(--diff-removed); }
+.diff-note { padding: 5px 14px; background: color-mix(in srgb, var(--syntax-blue) 10%, transparent); color: var(--syntax-blue); font-size: 12px; }
+.page-state.diff-unavailable { flex-direction: column; padding: 24px; color: var(--text-soft); text-align: center; }
+.diff-unavailable strong { color: var(--text); font-size: 16px; }
+.code-lines .hljs-code, .code-lines .hljs-strong { color: var(--syntax-yellow); }
+.code-lines .hljs-emphasis { color: var(--syntax-mauve); }
+.code-lines .hljs-link { text-decoration: underline; text-underline-offset: 2px; }
 
 .markdown-body { color: var(--text-soft); font-size: 15px; line-height: 1.72; overflow-wrap: break-word; }
 .markdown-body > :first-child { margin-top: 0; }
@@ -335,10 +387,24 @@ kbd { display: inline-block; min-width: 22px; margin-right: 4px; padding: 3px 5p
   .mobile-scrim { display: block; position: fixed; z-index: 15; inset: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.48); }
   .text-button { display: none; }
   .reader-layout { padding: 42px 18px 75px; }
+  .code-reader { padding: 18px 10px 50px; }
+  .code-lines { --gutter: 4.5ch; font-size: 12px; }
+  .code-line { padding-right: 8px; }
   .document-header { margin-bottom: 28px; }
   .section-content { padding: 15px; }
   .document-section summary { padding: 14px; }
   .depth-1 > summary .section-title { font-size: 20px; }
   .welcome { width: calc(100% - 40px); }
   .welcome-hints { display: none; }
+}
+
+@media (max-width: 560px) {
+  .topbar:has(.view-switch) { flex-wrap: wrap; flex-basis: auto; height: auto; padding: 6px 10px 10px; }
+  .topbar:has(.view-switch) .topbar-actions { width: 100%; margin-top: 4px; }
+  .view-switch { flex: 1; margin: 0 4px 0 0; }
+  .view-switch button { flex: 1; padding-inline: 5px; }
+  .diff-switch { flex-basis: 100%; margin: 0; }
+  .split-labels span { padding: 6px 8px; font-size: 11px; }
+  .split-row .code-line { grid-template-columns: 4ch 2ch minmax(0, 1fr); padding-right: 4px; }
+  .page-state { min-height: 100%; }
 }

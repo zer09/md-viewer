@@ -22,7 +22,7 @@ Open a file and use the toolbar to switch views. The URL keeps the selected view
 - **Source** shows the Markdown as written, with line numbers and syntax highlighting for Markdown and supported fenced code blocks.
 - **Diff** compares the file on disk with the latest Git commit (`HEAD`). It includes staged and unstaged edits, shows new files as additions, and ignores differences between Windows and Unix line endings.
 
-Diff opens in **Inline** by default, with removals and additions in one column. Choose **Side-by-side** to see the commit on the left and the file on disk on the right. The URL keeps the selected layout.
+Diff opens in **Inline** by default, with removed and added lines in one column. Choose **Side-by-side** to see the commit on the left and the file on disk on the right. Both layouts use stronger red and green backgrounds to highlight the words that changed. The URL keeps the selected layout.
 
 Diff requires Git on the server and a repository with a commit. The working tree and Git metadata must be inside the selected library root. Preview and Source work without Git.
 

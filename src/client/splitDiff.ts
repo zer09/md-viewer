@@ -1,6 +1,6 @@
 import type { CodeLine } from "../shared";
 
-type SplitRow = { left?: CodeLine; right?: CodeLine } | { note: CodeLine };
+export type SplitRow = { left?: CodeLine; right?: CodeLine } | { note: CodeLine };
 
 export function splitDiff(lines: CodeLine[]): SplitRow[] {
   const rows: SplitRow[] = [];

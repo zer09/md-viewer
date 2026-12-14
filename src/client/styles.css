@@ -313,8 +313,14 @@ summary:hover .section-anchor { opacity: 1; }
 .split-labels span { padding: 8px 14px; }
 .diff-gap { background: color-mix(in srgb, var(--text) 5%, transparent); }
 .line-sign { text-align: center; font-weight: 700; }
-.code-line.added { background: color-mix(in srgb, var(--diff-added) 15%, transparent); box-shadow: inset 3px 0 var(--diff-added); }
-.code-line.removed { background: color-mix(in srgb, var(--diff-removed) 15%, transparent); box-shadow: inset 3px 0 var(--diff-removed); }
+.code-line.added { --change-color: var(--diff-added); }
+.code-line.removed { --change-color: var(--diff-removed); }
+.code-line.added, .code-line.removed { background: color-mix(in srgb, var(--change-color) 15%, transparent); box-shadow: inset 3px 0 var(--change-color); }
+.code-line .diff-word {
+  background: color-mix(in srgb, var(--change-color) 30%, transparent);
+  box-shadow: inset 0 -1px var(--change-color);
+  border-radius: 2px;
+}
 .diff-note { padding: 5px 14px; background: color-mix(in srgb, var(--syntax-blue) 10%, transparent); color: var(--syntax-blue); font-size: 12px; }
 .page-state.diff-unavailable { flex-direction: column; padding: 24px; color: var(--text-soft); text-align: center; }
 .diff-unavailable strong { color: var(--text); font-size: 16px; }

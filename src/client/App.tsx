@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode, type SyntheticEvent } from "react";
 import { fileType, matchesFilter, type FileFilter } from "../fileTypes";
 import type { CodeDocument, DirtyFile, DirtyResult, DocumentSection, DocumentView, FileEntry, MarkdownDocument, RootInfo } from "../shared";
 import { fetchJson, useDirectory } from "./api";
@@ -520,6 +520,8 @@ export function App() {
   const [error, setError] = useState("");
   const [includeHidden, setIncludeHidden] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [peeking, setPeeking] = useState(false);
+  const peekTimer = useRef<number | undefined>(undefined);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("library");
   const [copied, setCopied] = useState(false);
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
@@ -659,6 +661,25 @@ export function App() {
     window.setTimeout(() => setCopied(false), 1400);
   };
 
+  useEffect(() => {
+    if (sidebarOpen) setPeeking(false);
+    return () => window.clearTimeout(peekTimer.current);
+  }, [sidebarOpen]);
+
+  const enterSidebar = (event: PointerEvent) => {
+    if (sidebarOpen || peeking || event.pointerType !== "mouse") return;
+    peekTimer.current = window.setTimeout(() => setPeeking(true), 200);
+  };
+
+  const leaveSidebar = (event: PointerEvent) => {
+    window.clearTimeout(peekTimer.current);
+    if (!peeking) return;
+    // The menu button sits above the temporary panel so it can pin the sidebar.
+    const next = event.relatedTarget;
+    if (next instanceof Element && next.closest(".sidebar-wrap, .menu-button")) return;
+    setPeeking(false);
+  };
+
   const revealInTree = (directoryPath: string) => {
     setSidebarTab("library");
     setSidebarOpen(true);
@@ -676,8 +697,8 @@ export function App() {
   };
 
   return (
-    <div className={`app-shell${sidebarOpen ? "" : " sidebar-closed"}`}>
-      <div className="sidebar-wrap">
+    <div className={`app-shell${sidebarOpen ? "" : " sidebar-closed"}${peeking ? " sidebar-peek" : ""}`}>
+      <div className="sidebar-wrap" onPointerEnter={enterSidebar} onPointerLeave={leaveSidebar}>
         <Sidebar
           key={route.root}
           roots={roots}
@@ -705,7 +726,9 @@ export function App() {
 
       <main className="workspace">
         <header className="topbar">
-          <button type="button" className="icon-button menu-button" onClick={() => setSidebarOpen((value) => !value)} aria-label="Toggle file browser">☰</button>
+          <button type="button" className="icon-button menu-button" onClick={() => setSidebarOpen((value) => !value)}
+            onPointerLeave={leaveSidebar} aria-label="Toggle file browser" aria-expanded={sidebarOpen || peeking}
+            title={peeking ? "Pin file browser" : "Toggle file browser"}>☰</button>
           <div className="breadcrumbs" title={fullPath}>
             {activeRoot && (
               <button type="button" className="breadcrumb-link root-crumb" onClick={() => revealInTree("")}>

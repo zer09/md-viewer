@@ -146,10 +146,10 @@ button, select { cursor: pointer; }
   text-transform: uppercase;
 }
 
-.root-picker select {
+.root-trigger, .folder-dialog select {
   width: 100%;
   margin-top: 7px;
-  padding: 9px 31px 9px 10px;
+  padding: 9px 10px;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 7px;
@@ -158,7 +158,31 @@ button, select { cursor: pointer; }
   font-size: 12px;
   text-overflow: ellipsis;
 }
-.root-picker select:focus { border-color: var(--accent); }
+.root-trigger { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.root-trigger span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.root-trigger:hover, .root-trigger:focus-visible, .folder-dialog select:focus { border-color: var(--accent); }
+.folder-dialog {
+  width: min(460px, 94vw);
+  padding: 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.folder-dialog::backdrop { background: color-mix(in srgb, var(--accent-text) 55%, transparent); }
+.folder-dialog h2 { margin: 0 0 6px; font-size: 16px; }
+.folder-path { margin: 12px 0; color: var(--text-faint); font: 12px/1.7 ui-monospace, monospace; }
+.folder-path button { background: transparent; color: var(--accent); padding: 0; max-width: 100%; overflow-wrap: anywhere; }
+.folder-path button:hover { text-decoration: underline; }
+.folder-list { height: min(320px, 45dvh); overflow: auto; padding: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: 7px; }
+.folder-list .tree-row { min-width: 0; overflow-wrap: anywhere; padding-block: 8px; }
+.folder-list .tree-row span { color: var(--accent); }
+.folder-dialog footer { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+.folder-dialog .hidden-toggle { margin-right: auto; font-size: 11px; }
+.folder-dialog .text-button { display: block; }
+.choose-folder { padding: 9px 12px; border-radius: 6px; color: var(--accent-text); background: var(--accent); font-size: 12px; font-weight: 650; }
+.choose-folder:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .search-box {
   display: flex;

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import { fileType, matchesFilter, type FileFilter } from "../fileTypes";
 import type { CodeDocument, DocumentSection, DocumentView, FileEntry, MarkdownDocument, RootInfo } from "../shared";
+import { fetchJson, useDirectory } from "./api";
 import { CodeView } from "./CodeView";
+import { libraryRoot, RootPicker } from "./RootPicker";
 
 type Theme = "light" | "dark";
 type SidebarTab = "library" | "outline";
@@ -16,15 +18,6 @@ interface RouteState {
 interface FlatSection {
   section: DocumentSection;
   ancestors: string[];
-}
-
-async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(url, { signal });
-  if (!response.ok) {
-    const payload = (await response.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(payload?.error || `Request failed with status ${response.status}`);
-  }
-  return response.json() as Promise<T>;
 }
 
 function routeFromLocation(): RouteState {
@@ -80,28 +73,7 @@ function DirectoryContents({
   filter: FileFilter;
   onSelect: (path: string) => void;
 }) {
-  const [entries, setEntries] = useState<FileEntry[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const params = new URLSearchParams({ root: rootId, path: directoryPath });
-    if (includeHidden) params.set("hidden", "true");
-    setLoading(true);
-    setError("");
-    fetchJson<FileEntry[]>(`/api/files?${params}`, controller.signal)
-      .then(setEntries)
-      .catch((reason: unknown) => {
-        if (!(reason instanceof DOMException && reason.name === "AbortError")) {
-          setError(reason instanceof Error ? reason.message : "Could not load directory");
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [rootId, directoryPath, includeHidden]);
+  const { entries, loading, error } = useDirectory(rootId, directoryPath, includeHidden);
 
   if (loading) return <div className="tree-status">Loading…</div>;
   if (error) return <div className="tree-status tree-error">{error}</div>;
@@ -303,14 +275,7 @@ function Sidebar({
         aria-labelledby="library-tab"
         hidden={activeTab !== "library"}
       >
-        <label className="root-picker">
-          <span>Library root</span>
-          <select value={route.root} onChange={(event) => onRootChange(event.target.value)}>
-            {roots.map((root) => (
-              <option value={root.id} key={root.id}>{root.label} — {root.path}</option>
-            ))}
-          </select>
-        </label>
+        <RootPicker roots={roots} rootId={route.root} onChange={onRootChange} />
 
         <div className="search-box">
           <Icon>⌕</Icon>
@@ -516,10 +481,14 @@ export function App() {
     fetchJson<RootInfo[]>("/api/roots")
       .then((availableRoots) => {
         setRoots(availableRoots);
-        setRoute((current) => {
-          if (availableRoots.some((root) => root.id === current.root)) return current;
-          return { root: availableRoots[0]?.id || "", path: "" };
-        });
+        // An explicit link takes priority over the last folder chosen in this browser.
+        const current = routeFromLocation();
+        if (libraryRoot(availableRoots, current.root)) return;
+        const saved = localStorage.getItem("md-viewer-root") || "";
+        const root = libraryRoot(availableRoots, saved) ?? availableRoots[0];
+        const next = { root: root.id, path: "" };
+        window.history.replaceState(null, "", routeUrl(next));
+        setRoute(next);
       })
       .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Could not load roots"));
   }, []);
@@ -532,6 +501,7 @@ export function App() {
 
   useEffect(() => {
     const focusSearch = (event: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
       const target = event.target as HTMLElement | null;
       const isTyping = target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.isContentEditable;
       if ((event.key === "/" && !isTyping) || ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === "k")) {
@@ -614,7 +584,7 @@ export function App() {
     if (window.innerWidth < 820) setSidebarOpen(false);
   };
 
-  const activeRoot = roots.find((root) => root.id === route.root);
+  const activeRoot = libraryRoot(roots, route.root);
   const fullPath = activeRoot && route.path ? `${activeRoot.path.replace(/\/$/, "")}/${route.path}` : "";
   const pathParts = route.path.split("/").filter(Boolean);
 
@@ -645,6 +615,7 @@ export function App() {
     <div className={`app-shell${sidebarOpen ? "" : " sidebar-closed"}`}>
       <div className="sidebar-wrap">
         <Sidebar
+          key={route.root}
           roots={roots}
           route={route}
           includeHidden={includeHidden}
@@ -652,7 +623,10 @@ export function App() {
           documentTitle={markdownDocument?.title ?? ""}
           activeTab={sidebarTab}
           onHiddenChange={setIncludeHidden}
-          onRootChange={(root) => navigate({ root, path: "" })}
+          onRootChange={(root) => {
+            localStorage.setItem("md-viewer-root", root);
+            navigate({ root, path: "" });
+          }}
           onSelect={(selectedPath) => {
             navigate({ root: route.root, path: selectedPath });
             if (window.innerWidth < 820) setSidebarOpen(false);

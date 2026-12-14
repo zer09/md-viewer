@@ -14,6 +14,12 @@ Open [http://localhost:4173](http://localhost:4173) from Windows or WSL.
 
 The production server binds only to `127.0.0.1`. The default allowed filesystem root is the current WSL user's home directory.
 
+## Choose a library root
+
+Click **Library root**, browse to a folder, then select **Use this folder**. The file tree, search, documents, and images are scoped to that folder. Use the folder path or **Parent folder** to switch projects. The browser remembers your choice, and local links keep their own library root.
+
+The picker can only enter directories within a configured root. Choosing a folder does not remove access to the rest of the configured roots. To limit what the service can read, set `MD_VIEWER_ROOTS` and restart the server.
+
 ## Supported files
 
 The library shows **All** supported files by default. Select **Markdown** or **Code** to filter the file tree and filename search. The filter only changes what the sidebar shows. Set `MD_VIEWER_ROOTS` to limit which directories the service can read.

@@ -78,10 +78,17 @@ function isInside(rootPath: string, targetPath: string): boolean {
   return targetPath === rootPath || targetPath.startsWith(`${rootPath}${path.sep}`);
 }
 
-function getRoot(roots: AllowedRoot[], id: string): AllowedRoot {
-  const root = roots.find((candidate) => candidate.id === id);
+async function getRoot(roots: AllowedRoot[], id: string): Promise<AllowedRoot> {
+  // A scoped ID keeps file paths and Markdown links relative to the chosen folder.
+  const [baseId, ...parts] = id.split("/");
+  const root = roots.find((candidate) => candidate.id === baseId);
   if (!root) throw new HttpError(400, "Unknown filesystem root");
-  return root;
+  if (!parts.length) return root;
+  if (parts.some((part) => !part || part === "." || part === "..")) throw new HttpError(400, "Invalid library folder");
+
+  const realPath = await resolveSafePath(root, parts.join("/"));
+  if (!(await fs.stat(realPath)).isDirectory()) throw new HttpError(400, "Library root is not a directory");
+  return { id, label: parts[parts.length - 1], path: path.join(root.path, ...parts), realPath };
 }
 
 async function resolveSafePath(root: AllowedRoot, relativePath: string): Promise<string> {
@@ -261,7 +268,7 @@ app.get("/api/roots", (_request, response) => {
 
 app.get("/api/files", async (request, response, next) => {
   try {
-    const root = getRoot(roots, queryString(request.query.root));
+    const root = await getRoot(roots, queryString(request.query.root));
     const entries = await listDirectory(
       root,
       queryString(request.query.path),
@@ -276,7 +283,7 @@ app.get("/api/files", async (request, response, next) => {
 
 app.get("/api/search", async (request, response, next) => {
   try {
-    const root = getRoot(roots, queryString(request.query.root));
+    const root = await getRoot(roots, queryString(request.query.root));
     const term = queryString(request.query.q).trim().toLocaleLowerCase();
     if (term.length < 2) return response.json([]);
     const filter = queryString(request.query.filter) || "all";
@@ -291,7 +298,7 @@ app.get("/api/search", async (request, response, next) => {
 
 app.get("/api/document", async (request, response, next) => {
   try {
-    const root = getRoot(roots, queryString(request.query.root));
+    const root = await getRoot(roots, queryString(request.query.root));
     const relativePath = queryString(request.query.path);
     const type = fileType(relativePath);
     if (!type) throw new HttpError(400, "Unsupported file type");
@@ -330,7 +337,7 @@ app.get("/api/document", async (request, response, next) => {
 
 app.get("/api/asset", async (request, response, next) => {
   try {
-    const root = getRoot(roots, queryString(request.query.root));
+    const root = await getRoot(roots, queryString(request.query.root));
     const relativePath = queryString(request.query.path);
     const mimeType = IMAGE_MIME_TYPES[path.extname(relativePath).toLocaleLowerCase()];
     if (!mimeType) throw new HttpError(400, "Only Markdown image assets can be served");

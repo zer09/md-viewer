@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { fileType } from "../fileTypes";
 import type { CodeDocument, CodeLine } from "../shared";
 import { splitDiff, type SplitRow } from "./splitDiff";
 import { highlightWordChanges } from "./wordDiff";
@@ -71,6 +72,7 @@ export function CodeView({ content, filename, split, onSplitChange }: {
     );
   }
 
+  const language = fileType(filename)?.label ?? "File";
   const diff = content.view === "diff";
   const lines = highlighted?.inline ?? content.lines;
   const hasLines = lines.length > 0;
@@ -79,9 +81,10 @@ export function CodeView({ content, filename, split, onSplitChange }: {
   if (diff && !content.newFile) emptyMessage = "No changes since the latest commit (HEAD).";
 
   return (
-    <article className="code-reader" aria-label={diff ? "Markdown diff" : "Markdown source"}>
+    <article className="code-reader" aria-label={`${language} ${content.view}`}>
       <header className="code-header">
         <strong title={filename}>{filename}</strong>
+        {!diff && <span>{language}</span>}
         {diff ? (
           <>
             <span>{content.newFile ? "New file · not in HEAD" : "HEAD vs. working tree"}</span>

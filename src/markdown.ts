@@ -10,6 +10,7 @@ import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
+import { fileType } from "./fileTypes";
 import type { DocumentSection } from "./shared";
 
 interface SectionBuild extends DocumentSection {
@@ -72,7 +73,7 @@ function rewriteLocalUrls(tree: Root, rootId: string, documentPath: string): voi
       return;
     }
 
-    if (/\.(?:md|markdown)$/i.test(resolvedPath)) {
+    if (fileType(resolvedPath)) {
       node.url = `/?${params.toString()}${hash}`;
     }
   });

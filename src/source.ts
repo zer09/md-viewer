@@ -1,12 +1,13 @@
 import { structuredPatch } from "diff";
 import type { RootContent } from "hast";
 import { common, createLowlight } from "lowlight";
+import type { FileLanguage } from "./fileTypes";
 import type { CodeDocument, CodeLine, SourceToken } from "./shared";
 
 const highlighter = createLowlight(common);
 
-function highlightLines(markdown: string): SourceToken[][] {
-  if (!markdown) return [];
+function highlightLines(source: string, language: FileLanguage): SourceToken[][] {
+  if (!source) return [];
   const lines: SourceToken[][] = [[]];
 
   function append(value: string, className: string) {
@@ -17,20 +18,20 @@ function highlightLines(markdown: string): SourceToken[][] {
     }
   }
 
-  function collect(nodes: RootContent[], className = "", embedded = false) {
+  function collect(nodes: RootContent[], className = "", parseFences = language === "markdown") {
     for (const node of nodes) {
       if (node.type === "element") {
         const classes = node.properties.className;
-        collect(node.children, Array.isArray(classes) ? classes.join(" ") : className, embedded);
+        collect(node.children, Array.isArray(classes) ? classes.join(" ") : className, parseFences);
       } else if (node.type === "text") {
         // The Markdown grammar treats each fenced block as a single code token.
         const text = node.value;
-        const fence = !embedded && className === "hljs-code" && /^(`{3,}|~{3,})[ \t]*([^\s`~]+)[^\n]*\n/.exec(text);
+        const fence = parseFences && className === "hljs-code" && /^(`{3,}|~{3,})[ \t]*([^\s`~]+)[^\n]*\n/.exec(text);
         if (fence && highlighter.registered(fence[2])) {
           const lastLine = text.lastIndexOf("\n") + 1;
           const end = text.slice(lastLine).trimStart().startsWith(fence[1]) ? lastLine : text.length;
           append(fence[0], "hljs-meta");
-          collect(highlighter.highlight(fence[2], text.slice(fence[0].length, end)).children, "", true);
+          collect(highlighter.highlight(fence[2], text.slice(fence[0].length, end)).children, "", false);
           append(text.slice(end), "hljs-meta");
         } else {
           append(text, className);
@@ -40,31 +41,31 @@ function highlightLines(markdown: string): SourceToken[][] {
   }
 
   try {
-    collect(highlighter.highlight("markdown", markdown).children);
+    collect(highlighter.highlight(language, source).children);
   } catch {
     // A grammar failure should never prevent reading the original text.
     lines.length = 1;
     lines[0] = [];
-    append(markdown, "");
+    append(source, "");
   }
-  if (markdown.endsWith("\n")) lines.pop();
+  if (source.endsWith("\n")) lines.pop();
   return lines;
 }
 
-export function sourceDocument(markdown: string): CodeDocument {
-  const lines = highlightLines(markdown.replaceAll("\r\n", "\n"));
+export function sourceDocument(source: string, language: FileLanguage = "markdown"): CodeDocument {
+  const lines = highlightLines(source.replaceAll("\r\n", "\n"), language);
   return { view: "source", lines: lines.map((tokens, index) => ({ number: index + 1, tokens })) };
 }
 
-export function diffDocument(head: string | null, markdown: string): CodeDocument {
+export function diffDocument(head: string | null, source: string, language: FileLanguage = "markdown"): CodeDocument {
   const before = (head ?? "").replaceAll("\r\n", "\n");
-  const after = markdown.replaceAll("\r\n", "\n");
+  const after = source.replaceAll("\r\n", "\n");
   const patch = structuredPatch("", "", before, after, undefined, undefined, { context: 3, timeout: 500 });
   if (!patch) return { view: "diff", unavailable: "The changes are too large to compare. Open Source to read the file." };
 
-  // Highlight each complete version so a change inside a fence keeps its language.
-  const oldLines = patch.hunks.length ? highlightLines(before) : [];
-  const newLines = patch.hunks.length ? highlightLines(after) : [];
+  // Highlight whole versions so hunks retain the context of fences and multiline code.
+  const oldLines = patch.hunks.length ? highlightLines(before, language) : [];
+  const newLines = patch.hunks.length ? highlightLines(after, language) : [];
   const lines: CodeLine[] = [];
   let added = 0;
   let removed = 0;

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
+import { fileType, matchesFilter, type FileFilter } from "../fileTypes";
 import type { CodeDocument, DocumentSection, DocumentView, FileEntry, MarkdownDocument, RootInfo } from "../shared";
 import { CodeView } from "./CodeView";
 
@@ -32,7 +33,7 @@ function routeFromLocation(): RouteState {
   return {
     root: params.get("root") || "",
     path: params.get("path") || "",
-    view: view === "source" || view === "diff" ? view : "preview",
+    view: view === "source" || view === "diff" ? view : undefined,
     split: view === "diff" && params.get("layout") === "split",
   };
 }
@@ -58,17 +59,25 @@ function Icon({ children }: { children: ReactNode }) {
   return <span className="icon" aria-hidden="true">{children}</span>;
 }
 
+function FileIcon({ name }: { name: string }) {
+  const type = fileType(name);
+  if (!type) return null;
+  return <span className={`file-icon file-${type.language}`} title={type.label} aria-hidden="true">{type.icon}</span>;
+}
+
 function DirectoryContents({
   rootId,
   directoryPath,
   selectedPath,
   includeHidden,
+  filter,
   onSelect,
 }: {
   rootId: string;
   directoryPath: string;
   selectedPath: string;
   includeHidden: boolean;
+  filter: FileFilter;
   onSelect: (path: string) => void;
 }) {
   const [entries, setEntries] = useState<FileEntry[]>([]);
@@ -96,11 +105,13 @@ function DirectoryContents({
 
   if (loading) return <div className="tree-status">Loading…</div>;
   if (error) return <div className="tree-status tree-error">{error}</div>;
-  if (entries.length === 0) return <div className="tree-status">No Markdown files</div>;
+  // Filter loaded files in place so switching file types keeps expanded folders open.
+  const visible = filter === "all" ? entries : entries.filter((entry) => entry.type === "directory" || matchesFilter(entry.name, filter));
+  if (visible.length === 0) return <div className="tree-status">No matching files</div>;
 
   return (
     <div className={directoryPath ? "tree-children" : "tree-root"}>
-      {entries.map((entry) =>
+      {visible.map((entry) =>
         entry.type === "directory" ? (
           <DirectoryNode
             key={entry.path}
@@ -108,6 +119,7 @@ function DirectoryContents({
             rootId={rootId}
             selectedPath={selectedPath}
             includeHidden={includeHidden}
+            filter={filter}
             onSelect={onSelect}
           />
         ) : (
@@ -122,7 +134,7 @@ function DirectoryContents({
               onSelect(entry.path);
             }}
           >
-            <Icon>◇</Icon>
+            <FileIcon name={entry.name} />
             <span>{entry.name}</span>
           </a>
         ),
@@ -136,12 +148,14 @@ function DirectoryNode({
   rootId,
   selectedPath,
   includeHidden,
+  filter,
   onSelect,
 }: {
   entry: FileEntry;
   rootId: string;
   selectedPath: string;
   includeHidden: boolean;
+  filter: FileFilter;
   onSelect: (path: string) => void;
 }) {
   const isSelectedAncestor = selectedPath.startsWith(`${entry.path}/`);
@@ -170,6 +184,7 @@ function DirectoryNode({
           directoryPath={entry.path}
           selectedPath={selectedPath}
           includeHidden={includeHidden}
+          filter={filter}
           onSelect={onSelect}
         />
       )}
@@ -202,6 +217,7 @@ function Sidebar({
   onTabChange: (tab: SidebarTab) => void;
   onOpenTocItem: (item: FlatSection) => void;
 }) {
+  const [filter, setFilter] = useState<FileFilter>("all");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<FileEntry[]>([]);
   const [searching, setSearching] = useState(false);
@@ -216,11 +232,11 @@ function Sidebar({
     }
 
     const controller = new AbortController();
+    setSearching(true);
+    setSearchError("");
     const timeout = window.setTimeout(() => {
-      const params = new URLSearchParams({ root: route.root, q: query.trim() });
+      const params = new URLSearchParams({ root: route.root, q: query.trim(), filter });
       if (includeHidden) params.set("hidden", "true");
-      setSearching(true);
-      setSearchError("");
       fetchJson<FileEntry[]>(`/api/search?${params}`, controller.signal)
         .then(setResults)
         .catch((reason: unknown) => {
@@ -237,7 +253,7 @@ function Sidebar({
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [query, route.root, includeHidden]);
+  }, [query, route.root, includeHidden, filter]);
 
   const isSearch = query.trim().length >= 2;
 
@@ -249,7 +265,7 @@ function Sidebar({
         <div className="brand-mark">M</div>
         <div>
           <strong>Markdown Library</strong>
-          <span>Local WSL explorer</span>
+          <span>Markdown and code in WSL</span>
         </div>
       </div>
 
@@ -302,10 +318,18 @@ function Sidebar({
             id="file-search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search Markdown files"
-            aria-label="Search Markdown files"
+            placeholder="Search files"
+            aria-label="Search files"
           />
           {query && <button type="button" onClick={() => setQuery("")} aria-label="Clear search">×</button>}
+        </div>
+
+        <div className="file-filter" role="group" aria-label="File type">
+          {(["all", "markdown", "code"] as const).map((value) => (
+            <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>
+              {value.charAt(0).toUpperCase() + value.slice(1)}
+            </button>
+          ))}
         </div>
 
         <div className="sidebar-label">
@@ -320,7 +344,7 @@ function Sidebar({
           </label>
         </div>
 
-        <nav className="file-tree" aria-label="Markdown files">
+        <nav className="file-tree" aria-label="Library files">
           {isSearch ? (
             searching ? <div className="tree-status">Searching…</div> :
             searchError ? <div className="tree-status tree-error">{searchError}</div> :
@@ -337,7 +361,7 @@ function Sidebar({
                 }}
                 title={entry.path}
               >
-                <Icon>◇</Icon>
+                <FileIcon name={entry.name} />
                 <span><strong>{entry.name}</strong><small>{entry.path}</small></span>
               </a>
             ))
@@ -348,6 +372,7 @@ function Sidebar({
               directoryPath=""
               selectedPath={route.path}
               includeHidden={includeHidden}
+              filter={filter}
               onSelect={onSelect}
             />
           ) : null}
@@ -443,8 +468,8 @@ function Welcome() {
     <div className="welcome">
       <div className="welcome-symbol">M↓</div>
       <p className="eyebrow">LOCAL KNOWLEDGE, UNFOLDED</p>
-      <h1>Your Markdown files,<br />made readable.</h1>
-      <p>Choose a document from the library. Headings become collapsible sections, while code, tables, tasks, and local images render in place.</p>
+      <h1>Markdown<br />and code.</h1>
+      <p>Choose a file from the library to preview Markdown, read highlighted source, or compare changes with the latest Git commit.</p>
       <div className="welcome-hints">
         <span><kbd>/</kbd> Search files</span>
         <span><kbd>⌘</kbd><kbd>K</kbd> Focus search</span>
@@ -456,7 +481,9 @@ function Welcome() {
 export function App() {
   const [roots, setRoots] = useState<RootInfo[]>([]);
   const [route, setRoute] = useState<RouteState>(routeFromLocation);
-  const view = route.view ?? "preview";
+  const isMarkdown = fileType(route.path)?.language === "markdown";
+  const views: DocumentView[] = isMarkdown ? ["preview", "source", "diff"] : ["source", "diff"];
+  const view = route.view ?? views[0];
   const [content, setContent] = useState<MarkdownDocument | CodeDocument | null>(null);
   const markdownDocument = content?.view === "preview" ? content : null;
   const lastPreview = useRef("");
@@ -682,7 +709,7 @@ export function App() {
                   </>
                 )}
                 <div className="view-switch" role="group" aria-label="Document view">
-                  {(["preview", "source", "diff"] as const).map((mode) => (
+                  {views.map((mode) => (
                     <button
                       key={mode}
                       type="button"
@@ -702,7 +729,7 @@ export function App() {
 
         <div className="reader-scroll">
           {loading ? (
-            <div className="page-state"><div className="loader" /><span>{view === "diff" ? "Comparing with HEAD…" : "Loading Markdown…"}</span></div>
+            <div className="page-state"><div className="loader" /><span>{view === "diff" ? "Comparing with HEAD…" : "Loading file…"}</span></div>
           ) : error ? (
             <div className="page-state error-state"><strong>Could not open this document</strong><span>{error}</span></div>
           ) : content && content.view !== "preview" ? (

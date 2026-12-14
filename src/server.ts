@@ -5,17 +5,17 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { fileType, matchesFilter, type FileFilter, type FileLanguage } from "./fileTypes";
 import { parseMarkdown } from "./markdown";
 import { diffDocument, sourceDocument } from "./source";
 import type { CodeDocument, FileEntry, MarkdownDocument, RootInfo } from "./shared";
 
 const runFile = promisify(execFile);
 
-const MAX_MARKDOWN_BYTES = 5 * 1024 * 1024;
+const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
 const MAX_ASSET_BYTES = 20 * 1024 * 1024;
 const SEARCH_RESULT_LIMIT = 100;
 const SEARCH_DIRECTORY_LIMIT = 4_000;
-const MARKDOWN_EXTENSION = /\.(?:md|markdown)$/i;
 const IMAGE_MIME_TYPES: Record<string, string> = {
   ".avif": "image/avif",
   ".gif": "image/gif",
@@ -125,7 +125,8 @@ async function listDirectory(root: AllowedRoot, relativePath: string, includeHid
       visible.push({ name: entry.name, path: entryPath, type: "directory" });
       continue;
     }
-    if (entry.isFile() && MARKDOWN_EXTENSION.test(entry.name)) {
+    const type = fileType(entry.name);
+    if (entry.isFile() && type) {
       visible.push({ name: entry.name, path: entryPath, type: "file" });
       continue;
     }
@@ -135,7 +136,7 @@ async function listDirectory(root: AllowedRoot, relativePath: string, includeHid
         const targetStats = await fs.stat(target);
         if (targetStats.isDirectory()) {
           visible.push({ name: entry.name, path: entryPath, type: "directory" });
-        } else if (targetStats.isFile() && MARKDOWN_EXTENSION.test(entry.name)) {
+        } else if (targetStats.isFile() && type && type.language === fileType(target)?.language) {
           visible.push({ name: entry.name, path: entryPath, type: "file" });
         }
       } catch {
@@ -154,6 +155,7 @@ async function searchMarkdown(
   root: AllowedRoot,
   searchTerm: string,
   includeHidden: boolean,
+  filter: FileFilter,
 ): Promise<FileEntry[]> {
   const results: FileEntry[] = [];
   const queue: Array<{ absolute: string; relative: string }> = [{ absolute: root.realPath, relative: "" }];
@@ -182,8 +184,8 @@ async function searchMarkdown(
         }
       } else if (
         entry.isFile() &&
-        MARKDOWN_EXTENSION.test(entry.name) &&
-        relative.toLocaleLowerCase().includes(searchTerm)
+        relative.toLocaleLowerCase().includes(searchTerm) &&
+        matchesFilter(entry.name, filter)
       ) {
         results.push({ name: entry.name, path: relative, type: "file" });
         if (results.length >= SEARCH_RESULT_LIMIT) break;
@@ -194,7 +196,7 @@ async function searchMarkdown(
   return results;
 }
 
-async function readGitDiff(root: AllowedRoot, filePath: string, markdown: string): Promise<CodeDocument> {
+async function readGitDiff(root: AllowedRoot, filePath: string, text: string, language: FileLanguage): Promise<CodeDocument> {
   // Read blobs directly. Never run worktree filters, external diff tools or network fetches.
   const git = async (...args: string[]) => {
     const result = await runFile("git", ["--literal-pathspecs", "-c", "core.fsmonitor=false", ...args], {
@@ -210,7 +212,7 @@ async function readGitDiff(root: AllowedRoot, filePath: string, markdown: string
         GIT_ALLOW_PROTOCOL: "",
       },
       timeout: 3000,
-      maxBuffer: MAX_MARKDOWN_BYTES,
+      maxBuffer: MAX_DOCUMENT_BYTES,
     });
     return result.stdout;
   };
@@ -229,7 +231,7 @@ async function readGitDiff(root: AllowedRoot, filePath: string, markdown: string
     if (entry) {
       const blob = /^100(?:644|755) blob ([a-f0-9]+) +(\d+)\t/.exec(entry);
       if (!blob) return { view: "diff", unavailable: "This path was not a regular file in the latest commit." };
-      if (Number(blob[2]) > MAX_MARKDOWN_BYTES) {
+      if (Number(blob[2]) > MAX_DOCUMENT_BYTES) {
         return { view: "diff", unavailable: "The committed file exceeds the 5 MB limit." };
       }
       head = await git("cat-file", "blob", blob[1]);
@@ -240,7 +242,7 @@ async function readGitDiff(root: AllowedRoot, filePath: string, markdown: string
     }
     return { view: "diff", unavailable: "Diff needs a readable Git repository with a commit inside this library root." };
   }
-  return diffDocument(head, markdown);
+  return diffDocument(head, text, language);
 }
 
 const roots = await loadRoots();
@@ -277,7 +279,9 @@ app.get("/api/search", async (request, response, next) => {
     const root = getRoot(roots, queryString(request.query.root));
     const term = queryString(request.query.q).trim().toLocaleLowerCase();
     if (term.length < 2) return response.json([]);
-    const results = await searchMarkdown(root, term, queryString(request.query.hidden) === "true");
+    const filter = queryString(request.query.filter) || "all";
+    if (filter !== "all" && filter !== "markdown" && filter !== "code") throw new HttpError(400, "Unknown file filter");
+    const results = await searchMarkdown(root, term, queryString(request.query.hidden) === "true", filter);
     response.setHeader("Cache-Control", "no-store");
     response.json(results);
   } catch (error) {
@@ -289,21 +293,23 @@ app.get("/api/document", async (request, response, next) => {
   try {
     const root = getRoot(roots, queryString(request.query.root));
     const relativePath = queryString(request.query.path);
-    if (!MARKDOWN_EXTENSION.test(relativePath)) throw new HttpError(400, "Not a Markdown file");
+    const type = fileType(relativePath);
+    if (!type) throw new HttpError(400, "Unsupported file type");
 
     const filePath = await resolveSafePath(root, relativePath);
-    if (!MARKDOWN_EXTENSION.test(filePath)) throw new HttpError(400, "Not a Markdown file");
+    // A Markdown symlink must not turn a script into a previewable document.
+    if (fileType(filePath)?.language !== type.language) throw new HttpError(400, "File type does not match the link");
     const stats = await fs.stat(filePath);
     if (!stats.isFile()) throw new HttpError(400, "Path is not a file");
-    if (stats.size > MAX_MARKDOWN_BYTES) throw new HttpError(413, "Markdown file exceeds the 5 MB limit");
+    if (stats.size > MAX_DOCUMENT_BYTES) throw new HttpError(413, "File exceeds the 5 MB limit");
 
-    const markdown = await fs.readFile(filePath, "utf8");
+    const text = await fs.readFile(filePath, "utf8");
     response.setHeader("Cache-Control", "no-store");
     const view = queryString(request.query.view);
-    if (view === "source") return response.json(sourceDocument(markdown));
-    if (view === "diff") return response.json(await readGitDiff(root, filePath, markdown));
+    if (view === "diff") return response.json(await readGitDiff(root, filePath, text, type.language));
+    if (view === "source" || type.language !== "markdown") return response.json(sourceDocument(text, type.language));
 
-    const parsed = await parseMarkdown(markdown, root.id, relativePath);
+    const parsed = await parseMarkdown(text, root.id, relativePath);
     const document: MarkdownDocument = {
       view: "preview",
       rootId: root.id,
@@ -330,6 +336,7 @@ app.get("/api/asset", async (request, response, next) => {
     if (!mimeType) throw new HttpError(400, "Only Markdown image assets can be served");
 
     const filePath = await resolveSafePath(root, relativePath);
+    if (IMAGE_MIME_TYPES[path.extname(filePath).toLowerCase()] !== mimeType) throw new HttpError(400, "Image type does not match the link");
     const stats = await fs.stat(filePath);
     if (!stats.isFile()) throw new HttpError(400, "Asset path is not a file");
     if (stats.size > MAX_ASSET_BYTES) throw new HttpError(413, "Image exceeds the 20 MB limit");

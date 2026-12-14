@@ -1,6 +1,6 @@
 # WSL Markdown Viewer
 
-A local, read-only browser for Markdown files stored in WSL. It provides a lazy filesystem tree, filename search, sanitized Markdown rendering, collapsible heading sections, syntax highlighting, a table of contents, and light/dark themes. You can also compare edits with the latest Git commit inline or side by side.
+A local, read-only browser for Markdown and source files stored in WSL. It provides a lazy filesystem tree, filename search, sanitized Markdown rendering, collapsible heading sections, syntax highlighting, a table of contents, and light/dark themes. You can also compare edits with the latest Git commit inline or side by side.
 
 ## Run
 
@@ -14,12 +14,28 @@ Open [http://localhost:4173](http://localhost:4173) from Windows or WSL.
 
 The production server binds only to `127.0.0.1`. The default allowed filesystem root is the current WSL user's home directory.
 
+## Supported files
+
+The library shows **All** supported files by default. Select **Markdown** or **Code** to filter the file tree and filename search. The filter only changes what the sidebar shows. Set `MD_VIEWER_ROOTS` to limit which directories the service can read.
+
+| Language | Extensions |
+| --- | --- |
+| Markdown | `.md`, `.markdown` |
+| Python | `.py` |
+| TypeScript | `.ts`, `.tsx` |
+| JavaScript | `.js`, `.jsx`, `.mjs`, `.cjs` |
+| Rust | `.rs` |
+| Go | `.go` |
+| HTML | `.html`, `.htm` |
+| CSS and SCSS | `.css`, `.scss` |
+| Shell scripts | `.sh`, `.bash`, `.zsh` |
+
 ## Document views
 
-Open a file and use the toolbar to switch views. The URL keeps the selected view when you reload or share a local link.
+Markdown opens in Preview. Code opens in Source and has no Preview option. The URL keeps the selected view when you reload or share a local link.
 
-- **Preview** renders the Markdown. Returning to Preview keeps the sections you collapsed.
-- **Source** shows the Markdown as written, with line numbers and syntax highlighting for Markdown and supported fenced code blocks.
+- **Preview** renders Markdown. Returning to Preview keeps the sections you collapsed.
+- **Source** shows the file as written, with line numbers and syntax highlighting based on its extension. Markdown code fences can specify their own language.
 - **Diff** compares the file on disk with the latest Git commit (`HEAD`). It includes staged and unstaged edits, shows new files as additions, and ignores differences between Windows and Unix line endings.
 
 Diff opens in **Inline** by default, with removed and added lines in one column. Choose **Side-by-side** to see the commit on the left and the file on disk on the right. Both layouts use stronger red and green backgrounds to highlight the words that changed. The URL keeps the selected layout.
@@ -59,9 +75,9 @@ bun run build
 - Read-only API: there are no write, rename, upload, or delete operations.
 - Files must resolve inside a configured root.
 - Symlinks that resolve outside a configured root are rejected.
-- Only `.md` and `.markdown` documents are rendered.
+- Only `.md` and `.markdown` files can be previewed. The viewer displays supported code files, including HTML and scripts, as text without executing them.
 - Only supported local image formats are served as assets.
 - Markdown HTML is sanitized, and raw embedded scripts are not executed.
-- Markdown files are limited to 5 MB; image assets are limited to 20 MB.
+- Markdown and source files are limited to 5 MB; image assets are limited to 20 MB.
 
 The service has no authentication because it is intended to remain bound to localhost. Do not change the bind address to `0.0.0.0` without adding authentication and reviewing the filesystem roots.

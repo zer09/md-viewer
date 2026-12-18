@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode, type SyntheticEvent } from "react";
 import { fileType, matchesFilter, type FileFilter } from "../fileTypes";
-import type { CodeDocument, DirtyFile, DirtyResult, DocumentSection, DocumentView, FileEntry, MarkdownDocument, RootInfo } from "../shared";
+import type { ChangeStatus, CodeDocument, DirtyResult, DocumentSection, DocumentView, FileEntry, MarkdownDocument, RootInfo } from "../shared";
 import { fetchJson, useDirectory } from "./api";
 import { CodeView } from "./CodeView";
 import { libraryRoot, RootPicker } from "./RootPicker";
@@ -197,6 +197,7 @@ function Sidebar({
 }) {
   const [filter, setFilter] = useState<FileFilter | "dirty">("all");
   const [changes, setChanges] = useState<DirtyResult | null>(null);
+  const [groupChanges, setGroupChanges] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<FileEntry[]>([]);
@@ -261,14 +262,29 @@ function Sidebar({
     return changes.files.filter((file) => !/(^|\/)\./.test(file.path));
   }, [changes, includeHidden]);
   const isDirty = filter === "dirty";
-  const searchTerm = query.trim().toLocaleLowerCase();
   let listingLabel = isSearch ? "Search results" : "Files";
-  let matches: (FileEntry | DirtyFile)[] = results;
-  let message = searchError;
-  if (isDirty) {
-    listingLabel = "Git changes";
-    matches = dirtyFiles.filter((file) => file.path.toLocaleLowerCase().includes(searchTerm));
-    message = unavailable ?? "";
+  if (isDirty) listingLabel = "Git changes";
+
+  function renderMatch(path: string, status?: ChangeStatus) {
+    const name = path.split("/").pop()!;
+    const view = status ? "diff" : undefined;
+    return (
+      <a
+        key={path}
+        href={routeUrl({ root: route.root, path, view, split: route.split })}
+        className={`search-result${route.path === path ? " selected" : ""}`}
+        onClick={(event) => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          onSelect(path, view);
+        }}
+        title={status ? `${changeLabels[status]}: ${path}` : path}
+      >
+        {status && <span className="change-status" data-status={status} aria-label={changeLabels[status]}>{status}</span>}
+        <FileIcon name={name} />
+        <span><strong>{name}</strong><small>{path}</small></span>
+      </a>
+    );
   }
 
   function renderFiles() {
@@ -286,31 +302,33 @@ function Sidebar({
         />
       );
     }
-    if (!isDirty && searching) return <div className="tree-status">Searching…</div>;
-    if (message) return <div className="tree-status tree-error">{message}</div>;
-    if (!matches.length) {
-      return <div className="tree-status">{isDirty && !searchTerm ? "No changes in supported files" : "No matching files"}</div>;
+    if (!isDirty) {
+      if (searching) return <div className="tree-status">Searching…</div>;
+      if (searchError) return <div className="tree-status tree-error">{searchError}</div>;
+      if (!results.length) return <div className="tree-status">No matching files</div>;
+      return results.map((entry) => renderMatch(entry.path));
     }
-    return matches.map((entry) => {
-      const name = entry.path.split("/").pop()!;
-      const status = "status" in entry ? entry.status : undefined;
-      const view = status ? "diff" : undefined;
+
+    if (unavailable) return <div className="tree-status tree-error">{unavailable}</div>;
+    const searchTerm = query.trim().toLocaleLowerCase();
+    const matches = dirtyFiles.filter((file) => file.path.toLocaleLowerCase().includes(searchTerm));
+    if (!matches.length) {
+      return <div className="tree-status">{searchTerm ? "No matching files" : "No changes in supported files"}</div>;
+    }
+    if (!groupChanges) return matches.map((file) => renderMatch(file.path, file.status));
+
+    return (["staged", "unstaged"] as const).map((group) => {
+      const files = matches.filter((file) => file[group]);
       return (
-        <a
-          key={entry.path}
-          href={routeUrl({ root: route.root, path: entry.path, view, split: route.split })}
-          className={`search-result${route.path === entry.path ? " selected" : ""}`}
-          onClick={(event) => {
-            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-            event.preventDefault();
-            onSelect(entry.path, view);
-          }}
-          title={status ? `${changeLabels[status]}: ${entry.path}` : entry.path}
-        >
-          {status && <span className="change-status" data-status={status} aria-label={changeLabels[status]}>{status}</span>}
-          <FileIcon name={name} />
-          <span><strong>{name}</strong><small>{entry.path}</small></span>
-        </a>
+        <details className="change-group" key={group} open>
+          <summary className="tree-row directory-row">
+            <Icon>▸</Icon>
+            {group === "staged" ? "Staged" : "Unstaged"}
+            <span className="tab-count">{files.length}</span>
+          </summary>
+          {files.map((file) => renderMatch(file.path, file[group]))}
+          {!files.length && <div className="tree-status">{searchTerm ? "No matching files" : `No ${group} changes`}</div>}
+        </details>
       );
     });
   }
@@ -402,6 +420,13 @@ function Sidebar({
             Hidden
           </label>
         </div>
+
+        {isDirty && !unavailable && (
+          <div className="file-filter dirty-filter" role="group" aria-label="Git change grouping">
+            <button type="button" aria-pressed={!groupChanges} onClick={() => setGroupChanges(false)}>All dirty</button>
+            <button type="button" aria-pressed={groupChanges} onClick={() => setGroupChanges(true)}>Staged / Unstaged</button>
+          </div>
+        )}
 
         <nav className="file-tree" aria-label="Library files">{renderFiles()}</nav>
       </div>

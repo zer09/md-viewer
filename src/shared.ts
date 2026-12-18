@@ -10,9 +10,13 @@ export interface FileEntry {
   type: "directory" | "file";
 }
 
+export type ChangeStatus = "M" | "A" | "D" | "R" | "?" | "U";
+
 export interface DirtyFile {
   path: string;
-  status: "M" | "A" | "D" | "R" | "?" | "U";
+  status: ChangeStatus;
+  staged?: ChangeStatus;
+  unstaged?: ChangeStatus;
   previousPath?: string;
 }
 

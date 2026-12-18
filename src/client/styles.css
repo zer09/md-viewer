@@ -208,6 +208,9 @@ button, select { cursor: pointer; }
 .file-filter button:disabled, .view-switch button:disabled, .refresh-changes:disabled { opacity: 0.45; cursor: not-allowed; }
 .refresh-changes { margin: 0 auto 0 4px; padding: 2px 6px; font: 16px/1 ui-sans-serif, sans-serif; border-radius: 4px; background: transparent; color: var(--text-soft); }
 .refresh-changes:hover:not(:disabled) { background: var(--panel-hover); color: var(--accent); }
+.dirty-filter { grid-template-columns: 1fr 1.4fr; margin-bottom: 8px; }
+.change-group > summary { cursor: pointer; }
+.change-group[open] > summary .icon { transform: rotate(90deg); }
 .change-status { min-width: 12px; color: var(--syntax-yellow); font: bold 12px/19px ui-monospace, monospace; }
 .change-status[data-status="D"], .change-status[data-status="U"] { color: var(--diff-removed); }
 .change-status[data-status="A"], .change-status[data-status="?"] { color: var(--diff-added); }

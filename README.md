@@ -42,7 +42,9 @@ Choose the top-level folder of a Git repository to enable **Dirty**. The viewer 
 
 Dirty counts supported files with staged, unstaged, or untracked changes. Git excludes ignored untracked files. The **Hidden** checkbox also applies to the count and list. Status letters indicate modified (`M`), added (`A`), deleted (`D`), renamed (`R`), untracked (`?`), or unmerged (`U`) files.
 
-Select a file to open its diff. Search filters the change list without scanning the folder again. Use **Refresh Git changes** beside the list heading to reload the list and the open file after editing in another application.
+**All dirty** lists each path once by default. Choose **Staged / Unstaged** to see two collapsible groups. A partially staged file appears in both groups with its status for each. Untracked files and unresolved conflicts appear under **Unstaged**.
+
+Selecting a file in either group opens the full diff against the latest commit. Search filters the change list without scanning the folder again. Use **Refresh Git changes** beside the list heading to reload the list and the open file after editing in another application.
 
 ## Document views
 

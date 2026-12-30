@@ -1,0 +1,74 @@
+#!/usr/bin/bash
+# Start the local Markdown viewer on demand. No shell startup hooks.
+set -euo pipefail
+# Resolve the project even when invoked through a link on PATH.
+launcher=$(/usr/bin/realpath -e -- "${BASH_SOURCE[0]}")
+app=${launcher%/*}
+port=${MD_VIEWER_PORT:-4173}
+[[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 ]] || {
+    echo 'MD_VIEWER_PORT must be a port number from 1 to 65535.' >&2
+    exit 2
+}
+url=http://127.0.0.1:$port
+unit=mdviewer-$port.service
+
+usage() { echo 'Usage: mdviewer [DIRECTORY | stop | --help]'; }
+if (( $# > 1 )); then usage >&2; exit 2; fi
+case ${1-} in
+    -h|--help)
+        usage
+        echo 'Start the local viewer in the background. Stop it before changing folders.'
+        printf 'The default library is %s. Set MD_VIEWER_ROOTS to override it.\n' "$app"
+        echo 'The default port is 4173. MD_VIEWER_PORT applies to both start and stop.'
+        exit 0
+        ;;
+    stop) exec /usr/bin/systemctl --user stop "$unit" ;;
+esac
+
+roots=${MD_VIEWER_ROOTS:-$app}
+if (( $# )); then
+    [[ -d $1 ]] || { printf 'No such directory: %s\n' "$1" >&2; exit 2; }
+    roots=$(/usr/bin/realpath -e -- "$1")
+    [[ $roots != *,* ]] || { echo 'The viewer cannot use a folder name containing a comma.' >&2; exit 2; }
+fi
+
+viewer_roots() {
+    /usr/bin/curl -q --noproxy '*' -fs --max-time 1 "$url/api/roots" |
+        /usr/bin/jq -er 'select(type == "array" and .[0].id == "root-0") | map(.path) | join(",")'
+}
+
+if current=$(viewer_roots 2>/dev/null); then
+    printf 'Markdown viewer is already running at %s\nServing %s\n' "$url" "$current"
+    if [[ $current != "$roots" && ( $# -gt 0 || -n ${MD_VIEWER_ROOTS-} ) ]]; then
+        echo 'Stop the existing viewer before changing folders.' >&2
+        exit 1
+    fi
+    exit 0
+fi
+
+node=$(type -P node) || { echo 'Node is missing. Load your NVM environment first.' >&2; exit 1; }
+[[ -r $app/src/server.ts && -r $app/dist/index.html && -x $app/node_modules/.bin/esbuild ]] || {
+    printf 'Check the server, dependencies and frontend build in %s\n' "$app" >&2
+    exit 1
+}
+
+# Run from src so the server resolves ../dist correctly. Compile in memory.
+# Only pass the environment the server needs, never shell credentials.
+/usr/bin/systemd-run --user --quiet --collect --unit="$unit" --service-type=exec \
+    --working-directory="$app/src" --expand-environment=no --property=UMask=0077 \
+    /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin NODE_ENV=production \
+    MD_VIEWER_ROOTS="$roots" MD_VIEWER_PORT="$port" /usr/bin/bash -ec '
+        code=$(../node_modules/.bin/esbuild server.ts --bundle --platform=node --packages=external --format=esm)
+        exec "$1" --input-type=module - <<< "$code"
+    ' mdviewer "$node"
+
+for _ in {1..30}; do
+    if current=$(viewer_roots 2>/dev/null); then
+        printf 'Markdown viewer started at %s\nServing %s\n' "$url" "$current"
+        exit 0
+    fi
+    /usr/bin/systemctl --user is-active --quiet "$unit" || break
+    /usr/bin/sleep 0.2
+done
+printf 'Viewer did not start. Check journalctl --user -u %s\n' "$unit" >&2
+exit 1

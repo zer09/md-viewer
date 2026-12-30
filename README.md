@@ -16,7 +16,9 @@ The production server binds only to `127.0.0.1`. The default allowed filesystem 
 
 ## Choose a library root
 
-Click **Library root**, browse to a folder, then select **Use this folder**. The file tree, search, documents, and images are scoped to that folder. Use the folder path or **Parent folder** to switch projects. The browser remembers your choice, and local links keep their own library root.
+Click **Library root**, browse to a folder, then select **Use this folder**. The file tree, search, documents, and images are scoped to that folder.
+
+To switch back to a project, open **Library root** and click its name under **Recent roots**. The browser remembers up to 10 roots, most recent first. You can still browse with the folder path or **Parent folder**. Local links keep their own library root.
 
 The picker can only enter directories within a configured root. Choosing a folder does not remove access to the rest of the configured roots. To limit what the service can read, set `MD_VIEWER_ROOTS` and restart the server.
 
@@ -30,6 +32,8 @@ The library shows **All** supported files by default. Select **Markdown** or **C
 | Python | `.py` |
 | TypeScript | `.ts`, `.tsx` |
 | JavaScript | `.js`, `.jsx`, `.mjs`, `.cjs` |
+| JSON | `.json` |
+| SQL | `.sql` |
 | Rust | `.rs` |
 | Go | `.go` |
 | HTML | `.html`, `.htm` |

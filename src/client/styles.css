@@ -140,7 +140,7 @@ button, select { cursor: pointer; }
 .outline-panel { display: flex; }
 
 .root-picker { display: block; padding: 17px 16px 9px; }
-.root-picker > span, .sidebar-label {
+.root-picker > span, .sidebar-label, .folder-dialog h3 {
   color: var(--text-faint);
   font-size: 10px;
   font-weight: 700;
@@ -174,12 +174,19 @@ button, select { cursor: pointer; }
 }
 .folder-dialog::backdrop { background: color-mix(in srgb, var(--accent-text) 55%, transparent); }
 .folder-dialog h2 { margin: 0 0 6px; font-size: 16px; }
+.folder-dialog h3 { margin: 16px 0 8px; }
 .folder-path { margin: 12px 0; color: var(--text-faint); font: 12px/1.7 ui-monospace, monospace; }
 .folder-path button { background: transparent; color: var(--accent); padding: 0; max-width: 100%; overflow-wrap: anywhere; }
 .folder-path button:hover { text-decoration: underline; }
 .folder-list { height: min(320px, 45dvh); overflow: auto; padding: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: 7px; }
 .folder-list .tree-row { min-width: 0; overflow-wrap: anywhere; padding-block: 8px; }
 .folder-list .tree-row span { color: var(--accent); }
+.folder-list.recent-roots { height: auto; max-height: min(150px, 22dvh); }
+.recent-roots .tree-row:disabled { cursor: default; }
+.recent-roots strong, .recent-roots .tree-row span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.recent-roots strong { max-width: 50%; }
+.recent-roots .tree-row span:last-child { flex: 1; color: var(--text-soft); text-align: right; font-size: 11px; }
+.recent-roots ~ .folder-list { height: min(270px, 32dvh); }
 .folder-dialog footer { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
 .folder-dialog .hidden-toggle { margin-right: auto; font-size: 11px; }
 .folder-dialog .text-button { display: block; }
@@ -252,8 +259,8 @@ button, select { cursor: pointer; }
   background: color-mix(in srgb, currentColor 15%, transparent);
   font: 700 10px/1 ui-monospace, monospace;
 }
-.file-python, .file-javascript { color: var(--syntax-yellow); }
-.file-typescript, .file-css { color: var(--syntax-blue); }
+.file-python, .file-javascript, .file-json { color: var(--syntax-yellow); }
+.file-typescript, .file-css, .file-sql { color: var(--syntax-blue); }
 .file-go { color: var(--syntax-teal); }
 .file-html, .file-rust { color: var(--syntax-peach); }
 .file-scss { color: var(--syntax-mauve); }

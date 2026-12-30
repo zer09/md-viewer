@@ -3,6 +3,8 @@ const fileTypes = [
   { language: "python", label: "Python", icon: "Py", extensions: ["py"] },
   { language: "typescript", label: "TypeScript", icon: "TS", extensions: ["ts", "tsx"] },
   { language: "javascript", label: "JavaScript", icon: "JS", extensions: ["js", "jsx", "mjs", "cjs"] },
+  { language: "json", label: "JSON", icon: "{}", extensions: ["json"] },
+  { language: "sql", label: "SQL", icon: "SQL", extensions: ["sql"] },
   { language: "rust", label: "Rust", icon: "RS", extensions: ["rs"] },
   { language: "go", label: "Go", icon: "Go", extensions: ["go"] },
   { language: "html", label: "HTML", icon: "<>", extensions: ["html", "htm"] },

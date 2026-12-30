@@ -12,6 +12,8 @@ test("Supported file extensions select a grammar and preserve the original sourc
     ["py", "python", "def greet(): return True"],
     ["ts tsx", "typescript", "const count: number = 1;"],
     ["js jsx mjs cjs", "javascript", "const count = 1;"],
+    ["json", "json", '{"enabled": true, "count": 3}'],
+    ["sql", "sql", "SELECT name FROM users WHERE id = 1;"],
     ["rs", "rust", "fn main() {}"],
     ["go", "go", "func main() {}"],
     ["html htm", "html", "<h1>Title</h1>"],
@@ -38,7 +40,7 @@ test("Supported file extensions select a grammar and preserve the original sourc
 });
 
 test("Vue and files without a supported final extension stay out of every filter", () => {
-  for (const name of ["App.vue", "main.ts.bak", "script.py/file", "package.json", ".env", "sh", "file.constructor"]) {
+  for (const name of ["App.vue", "main.ts.bak", "script.py/file", "settings.jsonc", "data.sqlite", ".env", "sh", "file.constructor"]) {
     assert.equal(fileType(name), undefined);
     for (const filter of ["all", "markdown", "code"] as const) assert.equal(matchesFilter(name, filter), false);
   }

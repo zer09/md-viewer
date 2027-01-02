@@ -2,6 +2,7 @@ export interface RootInfo {
   id: string;
   label: string;
   path: string;
+  initialPath?: string;
 }
 
 export interface FileEntry {

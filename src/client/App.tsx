@@ -576,8 +576,9 @@ export function App() {
         const current = routeFromLocation();
         if (libraryRoot(availableRoots, current.root)) return;
         const saved = localStorage.getItem("md-viewer-root") || "";
-        const root = libraryRoot(availableRoots, saved) ?? availableRoots[0];
-        const next = { root: root.id, path: "" };
+        const first = availableRoots[0];
+        const initialId = first.initialPath ? `${first.id}/${first.initialPath}` : first.id;
+        const next = { root: libraryRoot(availableRoots, saved)?.id ?? initialId, path: "" };
         window.history.replaceState(null, "", routeUrl(next));
         setRoute(next);
       })

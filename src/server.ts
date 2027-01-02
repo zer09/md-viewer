@@ -47,9 +47,10 @@ function expandHome(value: string): string {
 }
 
 async function loadRoots(): Promise<AllowedRoot[]> {
-  const configured = process.env.MD_VIEWER_ROOTS?.split(",")
+  const setting = process.env.MD_VIEWER_ROOTS;
+  const configured = setting?.split(",")
     .map((value) => value.trim())
-    .filter(Boolean) ?? [os.homedir()];
+    .filter(Boolean) ?? [path.sep];
 
   if (configured.length === 0) {
     throw new Error("MD_VIEWER_ROOTS does not contain a usable directory");
@@ -65,6 +66,8 @@ async function loadRoots(): Promise<AllowedRoot[]> {
         id: `root-${index}`,
         label: path.basename(realPath) || realPath,
         path: absolutePath,
+        // Start in the user's home without making it the boundary for Parent folder.
+        initialPath: setting === undefined ? path.relative(absolutePath, os.homedir()) : undefined,
         realPath,
       };
     }),
@@ -76,7 +79,8 @@ function queryString(value: unknown): string {
 }
 
 function isInside(rootPath: string, targetPath: string): boolean {
-  return targetPath === rootPath || targetPath.startsWith(`${rootPath}${path.sep}`);
+  // Joining keeps the filesystem root as "/" instead of checking for a "//" prefix.
+  return targetPath === rootPath || targetPath.startsWith(path.join(rootPath, path.sep));
 }
 
 async function getRoot(roots: AllowedRoot[], id: string): Promise<AllowedRoot> {
@@ -95,8 +99,9 @@ async function getRoot(roots: AllowedRoot[], id: string): Promise<AllowedRoot> {
 async function resolveSafePath(root: AllowedRoot, relativePath: string): Promise<string> {
   if (path.isAbsolute(relativePath) || relativePath.includes("\0")) throw new HttpError(400, "Invalid path");
 
+  // At /, resolve would silently turn ../folder into /folder.
   const candidate = path.resolve(root.realPath, relativePath || ".");
-  if (!isInside(root.realPath, candidate)) {
+  if (relativePath.split(path.sep).includes("..") || !isInside(root.realPath, candidate)) {
     throw new HttpError(403, "Path is outside the configured root");
   }
 
@@ -322,7 +327,7 @@ app.use((_request, response, next) => {
 });
 
 app.get("/api/roots", (_request, response) => {
-  response.json(roots.map(({ id, label, path: rootPath }) => ({ id, label, path: rootPath })));
+  response.json(roots.map(({ id, label, path: rootPath, initialPath }) => ({ id, label, path: rootPath, initialPath })));
 });
 
 app.get("/api/files", async (request, response, next) => {
@@ -455,7 +460,7 @@ app.use((error: unknown, _request: Request, response: Response, _next: NextFunct
 const production = process.env.NODE_ENV === "production";
 const port = Number(process.env.MD_VIEWER_PORT || (production ? 4173 : 4174));
 const host = "127.0.0.1";
-app.listen(port, host, () => {
+export const server = app.listen(port, host, () => {
   console.log(`Markdown viewer ${production ? "running" : "API"} at http://${host}:${port}`);
   console.log(`Allowed roots: ${roots.map((root) => root.realPath).join(", ")}`);
 });

@@ -1,6 +1,6 @@
 # WSL Markdown Viewer
 
-Local, read-only web service for browsing Markdown files inside configured WSL filesystem roots. Bun runs the TypeScript/Express backend; React and Vite provide the browser UI.
+Local, read-only web service for browsing Markdown and source files in WSL. Node.js 22.12 or later runs the TypeScript/Express backend with `tsx`. React and Vite provide the browser UI.
 
 ## Architecture
 
@@ -13,7 +13,7 @@ Local, read-only web service for browsing Markdown files inside configured WSL f
 
 ## Runtime Flow
 
-1. `MD_VIEWER_ROOTS` is parsed once at server startup; the default root is the current user's home directory.
+1. The server allows browsing from `/` by default and sends the user's home directory as `initialPath` relative to `/`. The `mdviewer` launcher takes no directory argument. Direct npm starts can restrict access with `MD_VIEWER_ROOTS` at startup.
 2. The client loads roots and lazily requests directory entries. Selecting a file updates `?root=<id>&path=<relative-path>` with browser history.
 3. `/api/document` validates and reads the file, then `parseMarkdown` returns sanitized preamble HTML plus nested `DocumentSection` objects.
 4. `SectionView` recursively renders sections as controlled `<details>` elements. TOC links open all required ancestors before navigating.
@@ -22,17 +22,20 @@ Local, read-only web service for browsing Markdown files inside configured WSL f
 ## Commands
 
 ```bash
-bun install          # install dependencies
-bun run dev          # Vite :4173 + API :4174
-bun run typecheck    # TypeScript validation
-bun run build        # production frontend build
-bun run start        # production service on :4173
+npm ci               # install locked dependencies
+npm run dev          # Vite :4173 + API :4174
+npm test             # Node tests for TypeScript and React
+npm run typecheck    # TypeScript validation
+npm run build        # production frontend build
+npm start            # foreground production service on :4173
+./mdviewer           # start the background service
+./mdviewer stop      # stop the background service
 ```
 
-Configure roots and port with:
+Configure roots and port for a foreground server with:
 
 ```bash
-MD_VIEWER_ROOTS="/home/user,/mnt/c/path" MD_VIEWER_PORT=4173 bun run start
+MD_VIEWER_ROOTS="/home/user,/mnt/c/path" MD_VIEWER_PORT=4173 npm start
 ```
 
 ## Intent Layer
@@ -84,11 +87,12 @@ MD_VIEWER_ROOTS="/home/user,/mnt/c/path" MD_VIEWER_PORT=4173 bun run start
 
 ## Verification
 
-There is currently no automated test suite. For every code change, run:
+For every code change, run:
 
 ```bash
-bun run typecheck
-bun run build
+npm test
+npm run typecheck
+npm run build
 ```
 
 For filesystem, Markdown, layout, or interaction changes, also smoke-test the production service in a browser. Check traversal rejection, browser console errors, document rendering, collapse/expand behavior, and both color themes when relevant.

@@ -4,15 +4,18 @@ A local, read-only browser for Markdown and source files stored in WSL. It provi
 
 ## Run
 
+Use Node.js 22.12 or later and npm. Install dependencies and build the browser UI once:
+
 ```bash
-bun install
-bun run build
-bun run start
+npm ci
+npm run build
 ```
 
-Open [http://localhost:4173](http://localhost:4173) from Windows or WSL.
+Run `./mdviewer` to start the viewer in the background. Open [http://127.0.0.1:4173](http://127.0.0.1:4173) and use **Library root** to switch folders without restarting. Run `./mdviewer stop` to stop it. Set `MD_VIEWER_PORT` on both commands to use a different port.
 
-The production server binds only to `127.0.0.1`. The default allowed filesystem root is the current WSL user's home directory.
+The launcher needs a systemd user session, `curl`, and `jq`. For a foreground server without systemd, use `npm start` instead.
+
+**Local access:** The viewer listens only on `127.0.0.1`, but it has no authentication. By default, other local processes can list directories and read supported files anywhere your account has access, including mounted drives.
 
 ## Choose a library root
 
@@ -20,11 +23,11 @@ Click **Library root**, browse to a folder, then select **Use this folder**. The
 
 To switch back to a project, open **Library root** and click its name under **Recent roots**. The browser remembers up to 10 roots, most recent first. You can still browse with the folder path or **Parent folder**. Local links keep their own library root.
 
-The picker can only enter directories within a configured root. Choosing a folder does not remove access to the rest of the configured roots. To limit what the service can read, set `MD_VIEWER_ROOTS` and restart the server.
+The viewer opens in your home directory unless you follow a link or the browser remembers a folder. Use **Parent folder** to move up to `/`. Choosing a folder scopes browsing and search, not access to the rest of the filesystem. To restrict the service itself, see [Configuration](#configuration).
 
 ## Supported files
 
-The library shows **All** supported files by default. Select **Markdown** or **Code** to filter the file tree and filename search. The filter only changes what the sidebar shows. Set `MD_VIEWER_ROOTS` to limit which directories the service can read.
+The library shows **All** supported files by default. Select **Markdown** or **Code** to filter the file tree and filename search. The filter only changes what the sidebar shows.
 
 | Language | Extensions |
 | --- | --- |
@@ -64,20 +67,19 @@ Diff requires Git on the server. The working tree and Git metadata must be insid
 
 ## Configuration
 
-Use a comma-separated list to expose one or more directories:
+`mdviewer` takes no directory argument. Your home directory is the starting folder, not an access limit. To limit access to specific directories, start the server directly with a comma-separated list instead:
 
 ```bash
-MD_VIEWER_ROOTS="/home/gc/development,/mnt/c/Users/your-name/Documents" \
-MD_VIEWER_PORT=4173 \
-bun run start
+MD_VIEWER_ROOTS="~/development,/mnt/c/Users/your-name/Documents" \
+MD_VIEWER_PORT=4173 npm start
 ```
 
-Paths may also start with `~/`. Restart the service after changing configuration.
+The server reads these settings at startup. The background launcher does not pass `MD_VIEWER_ROOTS` to the server.
 
 ## Development
 
 ```bash
-bun run dev
+npm run dev
 ```
 
 This starts the Vite frontend at `127.0.0.1:4173` and the API at `127.0.0.1:4174`.
@@ -85,16 +87,21 @@ This starts the Vite frontend at `127.0.0.1:4173` and the API at `127.0.0.1:4174
 Useful checks:
 
 ```bash
-bun test
-bun run typecheck
-bun run build
+npm test
+npm run typecheck
+npm run build
 ```
+
+## Design decisions
+
+The server allows browsing from `/` but sends the home directory as a relative starting path. This keeps the initial tree focused on your files without limiting which projects you can open. The browser still sends paths relative to the selected folder. The server checks both the requested path and the symlink target against that folder.
+
+Both launch methods use Node with `tsx` to run the TypeScript server directly. The same loader lets the Node test runner execute the React tests without a separate compilation step.
 
 ## Safety model
 
-- Read-only API: there are no write, rename, upload, or delete operations.
-- Files must resolve inside a configured root.
-- Symlinks that resolve outside a configured root are rejected.
+- The API provides no write, rename, upload, or delete operations.
+- The server rejects absolute file paths, `..` segments and symlinks that escape the selected folder.
 - Only `.md` and `.markdown` files can be previewed. The viewer displays supported code files, including HTML and scripts, as text without executing them.
 - Only supported local image formats are served as assets.
 - Markdown HTML is sanitized, and raw embedded scripts are not executed.

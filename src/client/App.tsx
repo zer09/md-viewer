@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode, type SyntheticEvent } from "react";
 import { fileType, matchesFilter, type FileFilter } from "../fileTypes";
-import type { ChangeStatus, CodeDocument, DirtyResult, DocumentSection, DocumentView, FileEntry, MarkdownDocument, RootInfo } from "../shared";
+import type { ChangeStatus, CodeDocument, DiffScope, DirtyResult, DocumentSection, DocumentView, FileEntry, MarkdownDocument, RootInfo } from "../shared";
 import { fetchJson, useDirectory } from "./api";
 import { CodeView } from "./CodeView";
 import { libraryRoot, RootPicker } from "./RootPicker";
@@ -12,6 +12,7 @@ interface RouteState {
   root: string;
   path: string;
   view?: DocumentView;
+  scope?: DiffScope;
   split?: boolean;
 }
 
@@ -23,10 +24,12 @@ interface FlatSection {
 function routeFromLocation(): RouteState {
   const params = new URLSearchParams(window.location.search);
   const view = params.get("view");
+  const scope = params.get("scope");
   return {
     root: params.get("root") || "",
     path: params.get("path") || "",
     view: view === "source" || view === "diff" ? view : undefined,
+    scope: view === "diff" && (scope === "staged" || scope === "unstaged") ? scope : undefined,
     split: view === "diff" && params.get("layout") === "split",
   };
 }
@@ -36,6 +39,7 @@ function routeUrl(route: RouteState): string {
   if (route.root) params.set("root", route.root);
   if (route.path) params.set("path", route.path);
   if (route.view && route.view !== "preview") params.set("view", route.view);
+  if (route.view === "diff" && route.scope) params.set("scope", route.scope);
   if (route.view === "diff" && route.split) params.set("layout", "split");
   const query = params.toString();
   return query ? `/?${query}` : "/";
@@ -191,13 +195,13 @@ function Sidebar({
   activeTab: SidebarTab;
   onHiddenChange: (value: boolean) => void;
   onRootChange: (root: string) => void;
-  onSelect: (path: string, view?: DocumentView) => void;
+  onSelect: (path: string, view?: DocumentView, scope?: DiffScope) => void;
   onTabChange: (tab: SidebarTab) => void;
   onOpenTocItem: (item: FlatSection) => void;
 }) {
-  const [filter, setFilter] = useState<FileFilter | "dirty">("all");
+  const [filter, setFilter] = useState<FileFilter | "dirty">(route.scope ? "dirty" : "all");
   const [changes, setChanges] = useState<DirtyResult | null>(null);
-  const [groupChanges, setGroupChanges] = useState(false);
+  const [groupChanges, setGroupChanges] = useState(!!route.scope);
   const [refreshing, setRefreshing] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<FileEntry[]>([]);
@@ -265,18 +269,20 @@ function Sidebar({
   let listingLabel = isSearch ? "Search results" : "Files";
   if (isDirty) listingLabel = "Git changes";
 
-  function renderMatch(path: string, status?: ChangeStatus) {
+  function renderMatch(path: string, status?: ChangeStatus, scope?: DiffScope) {
     const name = path.split("/").pop()!;
     const view = status ? "diff" : undefined;
+    const selected = route.path === path && (!status || route.scope === scope);
     return (
       <a
         key={path}
-        href={routeUrl({ root: route.root, path, view, split: route.split })}
-        className={`search-result${route.path === path ? " selected" : ""}`}
+        href={routeUrl({ root: route.root, path, view, scope, split: route.split })}
+        className={`search-result${selected ? " selected" : ""}`}
+        aria-current={selected ? "page" : undefined}
         onClick={(event) => {
           if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
-          onSelect(path, view);
+          onSelect(path, view, scope);
         }}
         title={status ? `${changeLabels[status]}: ${path}` : path}
       >
@@ -326,7 +332,7 @@ function Sidebar({
             {group === "staged" ? "Staged" : "Unstaged"}
             <span className="tab-count">{files.length}</span>
           </summary>
-          {files.map((file) => renderMatch(file.path, file[group]))}
+          {files.map((file) => renderMatch(file.path, file[group], group))}
           {!files.length && <div className="tree-status">{searchTerm ? "No matching files" : `No ${group} changes`}</div>}
         </details>
       );
@@ -538,7 +544,7 @@ export function App() {
   const [content, setContent] = useState<MarkdownDocument | CodeDocument | null>(null);
   const view = route.view ?? (isMarkdown ? "preview" : "source");
   const views: DocumentView[] = isMarkdown ? ["preview", "source", "diff"] : ["source", "diff"];
-  const deleted = content?.view === "diff" && "deleted" in content && content.deleted;
+  const workingTreeMissing = content?.view === "diff" && "workingTreeMissing" in content && content.workingTreeMissing;
   const markdownDocument = content?.view === "preview" ? content : null;
   const lastPreview = useRef("");
   const [loading, setLoading] = useState(false);
@@ -617,6 +623,7 @@ export function App() {
 
     const controller = new AbortController();
     const params = new URLSearchParams({ root: route.root, path: route.path, view });
+    if (view === "diff" && route.scope) params.set("scope", route.scope);
     setLoading(true);
     setError("");
     fetchJson<MarkdownDocument | CodeDocument>(`/api/document?${params}`, controller.signal)
@@ -633,7 +640,7 @@ export function App() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [route.root, route.path, view, refresh]);
+  }, [route.root, route.path, route.scope, view, refresh]);
 
   const flatSections = useMemo(() => flattenSections(markdownDocument?.sections ?? []), [markdownDocument]);
 
@@ -740,8 +747,8 @@ export function App() {
             localStorage.setItem("md-viewer-root", root);
             navigate({ root, path: "" });
           }}
-          onSelect={(selectedPath, mode) => {
-            navigate({ root: route.root, path: selectedPath, view: mode, split: mode === "diff" && route.split });
+          onSelect={(selectedPath, mode, scope) => {
+            navigate({ root: route.root, path: selectedPath, view: mode, scope, split: mode === "diff" && route.split });
             if (window.innerWidth < 820) setSidebarOpen(false);
           }}
           onTabChange={setSidebarTab}
@@ -803,7 +810,7 @@ export function App() {
                       key={mode}
                       type="button"
                       aria-pressed={view === mode}
-                      disabled={deleted && mode !== "diff"}
+                      disabled={workingTreeMissing && mode !== "diff"}
                       onClick={() => { if (mode !== view) navigate({ ...route, view: mode }); }}
                     >
                       {mode.charAt(0).toUpperCase() + mode.slice(1)}
@@ -819,7 +826,7 @@ export function App() {
 
         <div className="reader-scroll">
           {loading ? (
-            <div className="page-state"><div className="loader" /><span>{view === "diff" ? "Comparing with HEAD…" : "Loading file…"}</span></div>
+            <div className="page-state"><div className="loader" /><span>{view === "diff" ? "Comparing changes…" : "Loading file…"}</span></div>
           ) : error ? (
             <div className="page-state error-state"><strong>Could not open this document</strong><span>{error}</span></div>
           ) : content && content.view !== "preview" ? (

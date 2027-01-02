@@ -12,6 +12,7 @@ export interface FileEntry {
 }
 
 export type ChangeStatus = "M" | "A" | "D" | "R" | "?" | "U";
+export type DiffScope = "staged" | "unstaged";
 
 export interface DirtyFile {
   path: string;
@@ -53,7 +54,17 @@ export interface CodeLine {
 
 export type CodeDocument =
   | { view: "source"; lines: CodeLine[] }
-  | { view: "diff"; lines: CodeLine[]; added: number; removed: number; newFile: boolean; deleted?: boolean; previousPath?: string }
+  | {
+      view: "diff";
+      scope?: DiffScope;
+      lines: CodeLine[];
+      added: number;
+      removed: number;
+      newFile: boolean;
+      deleted?: boolean;
+      workingTreeMissing?: boolean;
+      previousPath?: string;
+    }
   | { view: "diff"; unavailable: string };
 
 export type DocumentView = MarkdownDocument["view"] | CodeDocument["view"];

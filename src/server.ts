@@ -9,7 +9,7 @@ import { parseChanges } from "./changes";
 import { fileType, matchesFilter, type FileFilter, type FileLanguage } from "./fileTypes";
 import { parseMarkdown } from "./markdown";
 import { diffDocument, sourceDocument } from "./source";
-import type { CodeDocument, DirtyResult, FileEntry, MarkdownDocument, RootInfo } from "./shared";
+import type { CodeDocument, DiffScope, DirtyResult, FileEntry, MarkdownDocument, RootInfo } from "./shared";
 
 const runFile = promisify(execFile);
 
@@ -239,7 +239,9 @@ async function openGit(root: AllowedRoot, cwd: string) {
   return { git, top: directories[2] };
 }
 
-async function readChanges(git: (...args: string[]) => Promise<string>, includeUntracked: boolean) {
+type Git = (...args: string[]) => Promise<string>;
+
+async function readChanges(git: Git, includeUntracked: boolean) {
   // Git status can run clean filters. Do not let a repository launch a program.
   const keys = await git("config", "--name-only", "--list", "-z");
   if (keys.split("\0").some((key) => /^filter\..*\.(clean|process)$/is.test(key))) {
@@ -265,52 +267,83 @@ async function dirtyFiles(root: AllowedRoot): Promise<DirtyResult> {
   }
 }
 
-async function readGitDiff(root: AllowedRoot, relativePath: string, text: string | null, language: FileLanguage): Promise<CodeDocument> {
-  let head: string | null = null;
+async function readIndexFile(git: Git, name: string): Promise<string | null> {
+  // Git can also list children of a directory. Only read the exact file's blob.
+  const entries = await git("ls-files", "--stage", "-z", "--", name);
+  const entry = entries.split("\0").find((record) => record.slice(record.indexOf("\t") + 1) === name);
+  if (!entry) return null;
+  const blob = /^100(?:644|755) ([a-f0-9]+) (\d)\t/.exec(entry);
+  if (!blob) throw new HttpError(409, "This path is not a regular file in the staging area.");
+  // A conflict has multiple versions instead of a single stage-zero file.
+  if (blob[2] !== "0") throw new HttpError(409, "Unresolved conflict. Use All dirty to compare with HEAD.");
+  if (Number(await git("cat-file", "-s", blob[1])) > MAX_DOCUMENT_BYTES) {
+    throw new HttpError(409, "The staged file exceeds the 5 MB limit.");
+  }
+  return git("cat-file", "blob", blob[1]);
+}
+
+async function readHeadFile(git: Git, name: string, atRoot: boolean, deleted: boolean) {
+  const lookup = (file: string) => git("ls-tree", "-lz", "--full-tree", "HEAD", "--", file);
+  let entry = "";
+  let previousPath: string | undefined;
+  if (!deleted) {
+    try {
+      entry = await lookup(name);
+    } catch (error) {
+      // Before the first commit, every file in the selected repository is new.
+      if (atRoot && !(await git("rev-parse", "--revs-only", "HEAD")).trim()) return { text: null, previousPath };
+      throw error;
+    }
+  }
+  if (!entry && atRoot) {
+    // Git paths come from the repository, not a browser-supplied rename source.
+    const change = (await readChanges(git, false)).find((file) => file.path === name);
+    previousPath = change?.previousPath;
+    if (previousPath) entry = await lookup(previousPath);
+    else if (deleted && (change?.status === "D" || change?.status === "U")) entry = await lookup(name);
+  }
+  if (!entry) return { text: null, previousPath };
+  const blob = /^100(?:644|755) blob ([a-f0-9]+) +(\d+)\t/.exec(entry);
+  if (!blob) throw new HttpError(409, "This path was not a regular file in the latest commit.");
+  if (Number(blob[2]) > MAX_DOCUMENT_BYTES) throw new HttpError(409, "The committed file exceeds the 5 MB limit.");
+  return { text: await git("cat-file", "blob", blob[1]), previousPath };
+}
+
+async function readGitDiff(
+  root: AllowedRoot, relativePath: string, filePath: string | null, language: FileLanguage, scope?: DiffScope,
+): Promise<CodeDocument> {
+  let before: string | null;
+  let after = filePath && scope !== "staged" ? await fs.readFile(filePath, "utf8") : null;
   let previousPath: string | undefined;
   try {
-    // Deleted files may no longer have a parent directory. Only look them up in Git.
-    const cwd = text === null ? root.realPath : await resolveSafePath(root, path.dirname(relativePath));
+    // Dirty groups belong to the selected repository, even if a file's directory was removed.
+    const cwd = scope || !filePath ? root.realPath : await resolveSafePath(root, path.dirname(relativePath));
     const { git, top } = await openGit(root, cwd);
     const atRoot = top === root.realPath;
-    // Git paths come from the repository, not a browser-supplied rename source.
+    if (scope && !atRoot) throw new HttpError(409, "Choose a Git repository root to compare staged or unstaged changes.");
     const name = path.relative(top, path.join(root.realPath, relativePath));
-    const lookup = (file: string) => git("ls-tree", "-lz", "--full-tree", "HEAD", "--", file);
-    let entry = "";
-    if (text !== null) {
-      try {
-        entry = await lookup(name);
-      } catch (error) {
-        // Before the first commit, every file in the selected repository is new.
-        if (atRoot && !(await git("rev-parse", "--revs-only", "HEAD")).trim()) return diffDocument(null, text, language);
-        throw error;
-      }
+    if (scope === "unstaged") {
+      before = await readIndexFile(git, name);
+    } else {
+      if (scope === "staged") after = await readIndexFile(git, name);
+      const head = await readHeadFile(git, name, atRoot, after === null);
+      before = head.text;
+      previousPath = head.previousPath;
     }
-    if (!entry && atRoot) {
-      const change = (await readChanges(git, false)).find((file) => file.path === relativePath);
-      previousPath = change?.previousPath;
-      if (previousPath) entry = await lookup(previousPath);
-      else if (text === null && (change?.status === "D" || change?.status === "U")) entry = await lookup(name);
-    }
-    if (text === null && !entry) throw new HttpError(404, "Path not found");
-    if (entry) {
-      const blob = /^100(?:644|755) blob ([a-f0-9]+) +(\d+)\t/.exec(entry);
-      if (!blob) return { view: "diff", unavailable: "This path was not a regular file in the latest commit." };
-      if (Number(blob[2]) > MAX_DOCUMENT_BYTES) {
-        return { view: "diff", unavailable: "The committed file exceeds the 5 MB limit." };
-      }
-      head = await git("cat-file", "blob", blob[1]);
-    }
+    if (before === null && after === null) throw new HttpError(404, "Path not found");
   } catch (error) {
-    if (text === null) throw new HttpError(404, "Path not found");
+    if (error instanceof HttpError && error.status === 409) return { view: "diff", unavailable: error.message };
+    if (!filePath || (error instanceof HttpError && error.status === 404)) throw new HttpError(404, "Path not found");
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       return { view: "diff", unavailable: "Git is not installed or is not on the server's PATH." };
     }
     return { view: "diff", unavailable: "Diff needs a readable Git repository with a commit inside this library root." };
   }
-  const diff = diffDocument(head, text ?? "", language);
+  const diff = diffDocument(before, after ?? "", language);
   if (diff.view === "diff" && "lines" in diff) {
-    if (text === null) diff.deleted = true;
+    if (scope) diff.scope = scope;
+    if (after === null) diff.deleted = true;
+    if (!filePath) diff.workingTreeMissing = true;
     if (previousPath) diff.previousPath = previousPath;
   }
   return diff;
@@ -378,13 +411,15 @@ app.get("/api/document", async (request, response, next) => {
     if (!type) throw new HttpError(400, "Unsupported file type");
 
     const view = queryString(request.query.view);
+    const scope = view === "diff" ? request.query.scope : undefined;
+    if (scope !== undefined && scope !== "staged" && scope !== "unstaged") throw new HttpError(400, "Unknown diff scope");
     response.setHeader("Cache-Control", "no-store");
     let filePath: string;
     try {
       filePath = await resolveSafePath(root, relativePath);
     } catch (error) {
       if (view === "diff" && error instanceof HttpError && error.status === 404) {
-        return response.json(await readGitDiff(root, relativePath, null, type.language));
+        return response.json(await readGitDiff(root, relativePath, null, type.language, scope));
       }
       throw error;
     }
@@ -392,10 +427,13 @@ app.get("/api/document", async (request, response, next) => {
     if (fileType(filePath)?.language !== type.language) throw new HttpError(400, "File type does not match the link");
     const stats = await fs.stat(filePath);
     if (!stats.isFile()) throw new HttpError(400, "Path is not a file");
-    if (stats.size > MAX_DOCUMENT_BYTES) throw new HttpError(413, "File exceeds the 5 MB limit");
+    if (scope !== "staged" && stats.size > MAX_DOCUMENT_BYTES) throw new HttpError(413, "File exceeds the 5 MB limit");
+    if (view === "diff") {
+      const name = scope ? relativePath : path.relative(root.realPath, filePath);
+      return response.json(await readGitDiff(root, name, filePath, type.language, scope));
+    }
 
     const text = await fs.readFile(filePath, "utf8");
-    if (view === "diff") return response.json(await readGitDiff(root, path.relative(root.realPath, filePath), text, type.language));
     if (view === "source" || type.language !== "markdown") return response.json(sourceDocument(text, type.language));
 
     const parsed = await parseMarkdown(text, root.id, relativePath);

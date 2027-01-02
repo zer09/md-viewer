@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { fileType } from "../fileTypes";
-import type { CodeDocument, CodeLine } from "../shared";
+import type { CodeDocument, CodeLine, DiffScope } from "../shared";
 import { splitDiff, type SplitRow } from "./splitDiff";
 import { highlightWordChanges } from "./wordDiff";
 
@@ -32,12 +32,12 @@ function Line({ line, mode }: { line?: CodeLine; mode: "source" | "inline" | "le
   );
 }
 
-function SplitLines({ rows }: { rows: SplitRow[] }) {
+function SplitLines({ rows, scope }: { rows: SplitRow[]; scope?: DiffScope }) {
   return (
     <div className="code-lines diff-lines split-lines">
       <div className="split-row split-labels">
-        <span>Latest commit (HEAD)</span>
-        <span>Working tree</span>
+        <span>{scope === "unstaged" ? "Staging area" : "Latest commit (HEAD)"}</span>
+        <span>{scope === "staged" ? "Staging area" : "Working tree"}</span>
       </div>
       {rows.map((row, index) => {
         if ("note" in row) return <Line key={index} line={row.note} mode="inline" />;
@@ -80,10 +80,12 @@ export function CodeView({ content, filename, split, onSplitChange }: {
   let emptyMessage = "This file is empty.";
   let comparison = "HEAD vs. working tree";
   if (diff) {
-    if (content.newFile) comparison = "New file · not in HEAD";
-    else if (content.deleted) comparison = "Deleted file";
-    else if (content.previousPath) comparison = `Renamed from ${content.previousPath}`;
-    else emptyMessage = "No changes since the latest commit (HEAD).";
+    if (content.scope === "staged") comparison = "Staged · HEAD vs. staging area";
+    if (content.scope === "unstaged") comparison = "Unstaged · staging area vs. working tree";
+    if (content.newFile) comparison += " · New file";
+    else if (content.deleted) comparison += " · Deleted file";
+    else if (content.previousPath) comparison += ` · Renamed from ${content.previousPath}`;
+    else emptyMessage = content.scope ? `No ${content.scope} changes.` : "No changes since the latest commit (HEAD).";
     if (content.previousPath && !content.deleted) emptyMessage = "Renamed without content changes.";
   }
 
@@ -111,7 +113,7 @@ export function CodeView({ content, filename, split, onSplitChange }: {
         )}
       </header>
       {!hasLines && <div className="empty-document" role="status">{emptyMessage}</div>}
-      {showSplit && <SplitLines rows={highlighted?.rows ?? splitDiff(lines)} />}
+      {showSplit && <SplitLines rows={highlighted?.rows ?? splitDiff(lines)} scope={content.scope} />}
       {hasLines && !showSplit && (
         <div className={`code-lines${diff ? " diff-lines" : ""}`}>
           {lines.map((line, index) => <Line key={index} line={line} mode={diff ? "inline" : "source"} />)}

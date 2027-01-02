@@ -51,7 +51,9 @@ Dirty counts supported files with staged, unstaged, or untracked changes. Git ex
 
 **All dirty** lists each path once by default. Choose **Staged / Unstaged** to see two collapsible groups. A partially staged file appears in both groups with its status for each. Untracked files and unresolved conflicts appear under **Unstaged**.
 
-Selecting a file in either group opens the full diff against the latest commit. Search filters the change list without scanning the folder again. Use **Refresh Git changes** beside the list heading to reload the list and the open file after editing in another application.
+Select a file under **Staged** to see what the next commit would include. Select it under **Unstaged** to see only edits made since staging. For example, if you stage a title change and then edit a paragraph, **Staged** shows the title change and **Unstaged** shows the paragraph change. **All dirty** shows both.
+
+Search filters the change list without scanning the folder again. Use **Refresh Git changes** to reload the list and the open comparison after editing or staging files elsewhere. For an unresolved conflict, use **All dirty** because Git has no single staged version to compare.
 
 ## Document views
 
@@ -59,11 +61,11 @@ Markdown opens in Preview. Code opens in Source and has no Preview option. The U
 
 - **Preview** renders Markdown. Returning to Preview keeps the sections you collapsed.
 - **Source** shows the file as written, with line numbers and syntax highlighting based on its extension. Markdown code fences can specify their own language.
-- **Diff** compares the file on disk with the latest Git commit (`HEAD`). It includes staged and unstaged edits, shows new files as additions, and ignores differences between Windows and Unix line endings.
+- **Diff** normally compares the latest Git commit (`HEAD`) with the file on disk. **Staged** compares `HEAD` with the staging area. **Unstaged** compares the staging area with the file on disk. All comparisons ignore differences between Windows and Unix line endings.
 
-Diff opens in **Inline** by default, with removed and added lines in one column. Choose **Side-by-side** to see the commit on the left and the file on disk on the right. Both layouts use stronger red and green backgrounds to highlight the words that changed. The URL keeps the selected layout.
+Diff opens in **Inline** by default, with removed and added lines in one column. Choose **Side-by-side** to see the two versions in labeled columns. Both layouts use stronger red and green backgrounds to highlight the words that changed. The URL keeps the comparison and layout.
 
-Diff requires Git on the server. The working tree and Git metadata must be inside the selected library root. Before the first commit in a selected repository, files appear as additions. Preview and Source work without Git.
+Diff requires Git on the server. The working tree and Git metadata must be inside the selected library root. Before the first commit, comparisons against `HEAD` show files as additions. Preview and Source work without Git.
 
 ## Configuration
 
